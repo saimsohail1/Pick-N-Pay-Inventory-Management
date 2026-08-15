@@ -11,23 +11,18 @@ const EditItemDialog = ({
   title = "Edit Item",
   isEditMode = true
 }) => {
-  const { control, handleSubmit, watch, formState: { errors }, reset } = useForm({
+  const { control, handleSubmit, formState: { errors }, reset } = useForm({
     defaultValues: {
       name: '',
       description: '',
       price: '',
       stockQuantity: '',
       barcode: '',
-      vatRate: '23.00',
       categoryId: '',
       batchId: '',
       generalExpiryDate: ''
     }
   });
-
-  const selectedCategoryId = watch('categoryId');
-  const currentVatRate = watch('vatRate');
-  const [vatManuallyChanged, setVatManuallyChanged] = React.useState(false);
 
   // Reset form when itemToEdit changes
   React.useEffect(() => {
@@ -38,38 +33,12 @@ const EditItemDialog = ({
         price: itemToEdit.price || itemToEdit.unitPrice || '',
         stockQuantity: itemToEdit.stockQuantity || itemToEdit.quantity || '',
         barcode: itemToEdit.barcode || itemToEdit.itemBarcode || '',
-        vatRate: itemToEdit.vatRate || '23.00',
         categoryId: itemToEdit.categoryId || '',
         batchId: itemToEdit.batchId || '',
         generalExpiryDate: itemToEdit.generalExpiryDate || ''
       });
-      setVatManuallyChanged(false);
     }
   }, [itemToEdit, reset]);
-
-  // Update VAT when category changes (if user hasn't manually changed it)
-  React.useEffect(() => {
-    if (!vatManuallyChanged && selectedCategoryId) {
-      const selectedCategory = categories.find(cat => cat.id === parseInt(selectedCategoryId));
-      if (selectedCategory && selectedCategory.vatRate) {
-        const categoryVat = parseFloat(selectedCategory.vatRate).toFixed(2);
-        if (currentVatRate !== categoryVat) {
-          reset({
-            ...watch(),
-            vatRate: categoryVat
-          }, { keepDirty: true });
-        }
-      }
-    } else if (!vatManuallyChanged && !selectedCategoryId) {
-      // No category selected - use default 23%
-      if (currentVatRate !== '23.00') {
-        reset({
-          ...watch(),
-          vatRate: '23.00'
-        }, { keepDirty: true });
-      }
-    }
-  }, [selectedCategoryId, categories, vatManuallyChanged, currentVatRate, reset, watch]);
 
   const handleFormSubmit = (data) => {
     if (onSave) {
@@ -254,46 +223,6 @@ const EditItemDialog = ({
                   </Form.Text>
                 )}
               </Form.Group>
-            </Col>
-          </Row>
-
-          <Row className="mb-3">
-            <Col md={6}>
-              <Form.Group>
-                <Form.Label className="fw-semibold" style={{ color: '#ffffff' }}>
-                  <i className="bi bi-percent me-1"></i>
-                  VAT Rate (%) *
-                </Form.Label>
-                <Controller
-                  name="vatRate"
-                  control={control}
-                  rules={{ 
-                    required: 'VAT rate is required',
-                    min: { value: 0, message: 'VAT rate must be 0 or greater' }
-                  }}
-                  render={({ field }) => (
-                    <Form.Control
-                      {...field}
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder="23.00"
-                      className={errors.vatRate ? 'is-invalid' : ''}
-                      style={{ backgroundColor: '#2a2a2a', border: '1px solid #333333', color: '#ffffff' }}
-                      onChange={(e) => {
-                        field.onChange(e);
-                        setVatManuallyChanged(true); // Mark as manually changed
-                      }}
-                    />
-                  )}
-                />
-                {errors.vatRate && (
-                  <div className="invalid-feedback" style={{ color: '#ff6b6b' }}>{errors.vatRate.message}</div>
-                )}
-              </Form.Group>
-            </Col>
-            <Col md={6}>
-              {/* Empty column for spacing */}
             </Col>
           </Row>
 

@@ -135,15 +135,7 @@ public class SaleService {
                     saleItem.setItemBarcode(item.getBarcode());
                     saleItem.setBatchId(saleItemDTO.getBatchId()); // Set batch ID from DTO
                     
-                    // Calculate VAT
-                    BigDecimal vatRate = item.getVatRate() != null ? item.getVatRate() : new BigDecimal("23.00");
-                    BigDecimal totalPriceIncludingVat = saleItemDTO.getTotalPrice();
-                    BigDecimal totalPriceExcludingVat = totalPriceIncludingVat.divide(BigDecimal.ONE.add(vatRate.divide(new BigDecimal("100"))), 2, BigDecimal.ROUND_HALF_UP);
-                    BigDecimal totalVatAmount = totalPriceIncludingVat.subtract(totalPriceExcludingVat);
-                    
-                    saleItem.setVatRate(vatRate);
-                    saleItem.setVatAmount(totalVatAmount);
-                    saleItem.setPriceExcludingVat(totalPriceExcludingVat);
+                    applyZeroVat(saleItem, saleItemDTO.getTotalPrice());
                     
                     // Update stock
                     item.setStockQuantity(item.getStockQuantity() - saleItemDTO.getQuantity());
@@ -158,15 +150,7 @@ public class SaleService {
                 saleItem.setItemBarcode(saleItemDTO.getItemBarcode() != null ? saleItemDTO.getItemBarcode() : "N/A");
                 saleItem.setBatchId(null); // Quick sales don't have batch IDs
                 
-                // For quick sales, assume standard VAT rate
-                BigDecimal vatRate = new BigDecimal("23.00");
-                BigDecimal totalPriceIncludingVat = saleItemDTO.getTotalPrice();
-                BigDecimal totalPriceExcludingVat = totalPriceIncludingVat.divide(BigDecimal.ONE.add(vatRate.divide(new BigDecimal("100"))), 2, BigDecimal.ROUND_HALF_UP);
-                BigDecimal totalVatAmount = totalPriceIncludingVat.subtract(totalPriceExcludingVat);
-                
-                saleItem.setVatRate(vatRate);
-                saleItem.setVatAmount(totalVatAmount);
-                saleItem.setPriceExcludingVat(totalPriceExcludingVat);
+                applyZeroVat(saleItem, saleItemDTO.getTotalPrice());
             }
             
             sale.getSaleItems().add(saleItem);
@@ -428,6 +412,17 @@ public class SaleService {
         return new BigDecimal(o.toString());
     }
 
+    /**
+     * VAT is not used. The item price is the final amount charged, so nothing is
+     * extracted from it. The columns remain on the entity for historical records.
+     */
+    private static void applyZeroVat(SaleItem saleItem, BigDecimal totalPrice) {
+        BigDecimal price = totalPrice != null ? totalPrice : BigDecimal.ZERO;
+        saleItem.setVatRate(BigDecimal.ZERO);
+        saleItem.setVatAmount(BigDecimal.ZERO);
+        saleItem.setPriceExcludingVat(price);
+    }
+
     public SaleDTO updateSale(Long id, SaleDTO saleDTO) {
         Sale existingSale = saleRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Sale not found with id: " + id));
@@ -468,15 +463,7 @@ public class SaleService {
                     saleItem.setItemBarcode(item.getBarcode());
                     saleItem.setBatchId(saleItemDTO.getBatchId());
                     
-                    // Calculate VAT for regular items
-                    BigDecimal vatRate = item.getVatRate() != null ? item.getVatRate() : new BigDecimal("23.00");
-                    BigDecimal totalPriceIncludingVat = saleItemDTO.getTotalPrice();
-                    BigDecimal totalPriceExcludingVat = totalPriceIncludingVat.divide(BigDecimal.ONE.add(vatRate.divide(new BigDecimal("100"))), 2, BigDecimal.ROUND_HALF_UP);
-                    BigDecimal totalVatAmount = totalPriceIncludingVat.subtract(totalPriceExcludingVat);
-                    
-                    saleItem.setVatRate(vatRate);
-                    saleItem.setVatAmount(totalVatAmount);
-                    saleItem.setPriceExcludingVat(totalPriceExcludingVat);
+                    applyZeroVat(saleItem, saleItemDTO.getTotalPrice());
                     
                     // No stock management - items are sold as-is
                 }
@@ -487,15 +474,7 @@ public class SaleService {
                 saleItem.setItemBarcode(saleItemDTO.getItemBarcode() != null ? saleItemDTO.getItemBarcode() : "N/A");
                 saleItem.setBatchId(null);
                 
-                // Calculate VAT for quick sales (default 23%)
-                BigDecimal vatRate = new BigDecimal("23.00");
-                BigDecimal totalPriceIncludingVat = saleItemDTO.getTotalPrice();
-                BigDecimal totalPriceExcludingVat = totalPriceIncludingVat.divide(BigDecimal.ONE.add(vatRate.divide(new BigDecimal("100"))), 2, BigDecimal.ROUND_HALF_UP);
-                BigDecimal totalVatAmount = totalPriceIncludingVat.subtract(totalPriceExcludingVat);
-                
-                saleItem.setVatRate(vatRate);
-                saleItem.setVatAmount(totalVatAmount);
-                saleItem.setPriceExcludingVat(totalPriceExcludingVat);
+                applyZeroVat(saleItem, saleItemDTO.getTotalPrice());
             }
             
             existingSale.getSaleItems().add(saleItem);

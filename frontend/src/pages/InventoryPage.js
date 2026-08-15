@@ -29,7 +29,7 @@ const toItemPayload = (formData) => {
     price: parseFloat(formData.price),
     stockQuantity: parseInt(formData.stockQuantity, 10),
     barcode: formData.barcode?.trim() || null,
-    vatRate: parseFloat(formData.vatRate),
+    vatRate: 0,
     categoryId: Number.isNaN(parsedCategoryId) ? null : parsedCategoryId,
     batchId: formData.batchId?.trim() || null,
     generalExpiryDate: formData.generalExpiryDate?.trim() || null
@@ -59,14 +59,12 @@ const InventoryPage = () => {
     categoryFilter: 'all' // 'all' or specific category ID
   });
   const [searchTerm, setSearchTerm] = useState('');
-  const [vatManuallyChanged, setVatManuallyChanged] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     description: '',
     price: '',
     stockQuantity: '',
     barcode: '',
-    vatRate: '23.00', // Default 23% VAT
     categoryId: '',
     batchId: '',
     generalExpiryDate: ''
@@ -127,35 +125,10 @@ const InventoryPage = () => {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    
-    // If category is changed, update VAT from category (unless manually changed)
-    if (name === 'categoryId') {
-      const selectedCategory = categories.find(cat => cat.id === parseInt(value));
-      setFormData(prev => {
-        const newData = { ...prev, [name]: value };
-        // Update VAT from category if not manually changed
-        if (!vatManuallyChanged) {
-          if (selectedCategory && selectedCategory.vatRate) {
-            newData.vatRate = parseFloat(selectedCategory.vatRate).toFixed(2);
-          } else {
-            newData.vatRate = '23.00'; // Default if no category
-          }
-        }
-        return newData;
-      });
-    } else if (name === 'vatRate') {
-      // VAT is being manually changed
-      setVatManuallyChanged(true);
     setFormData(prev => ({
       ...prev,
       [name]: value
     }));
-    } else {
-      setFormData(prev => ({
-        ...prev,
-        [name]: value
-      }));
-    }
   };
 
   const handleSubmit = async (e) => {
@@ -175,14 +148,12 @@ const InventoryPage = () => {
       setShowAddModal(false);
       setShowEditModal(false);
       setEditingItem(null);
-      setVatManuallyChanged(false);
       setFormData({
         name: '',
         description: '',
         price: '',
         stockQuantity: '',
         barcode: '',
-        vatRate: '23.00',
         categoryId: '',
         batchId: '',
         generalExpiryDate: ''
@@ -573,14 +544,12 @@ const InventoryPage = () => {
             </h1>
             <Button 
               onClick={() => {
-                setVatManuallyChanged(false);
                 setFormData({
                   name: '',
                   description: '',
                   price: '',
                   stockQuantity: '',
                   barcode: '',
-                  vatRate: '23.00',
                   categoryId: '',
                   batchId: '',
                   expiryDate: ''
@@ -1023,25 +992,6 @@ const InventoryPage = () => {
                     onChange={handleInputChange}
                     style={{ backgroundColor: '#2a2a2a', border: '1px solid #333333', color: '#ffffff' }}
                   />
-                </Form.Group>
-              </Col>
-            </Row>
-            <Row>
-              <Col md={6}>
-                <Form.Group className="mb-3">
-                  <Form.Label>VAT Rate (%) *</Form.Label>
-                  <InputGroup>
-                    <Form.Control
-                      type="number"
-                      step="0.01"
-                      name="vatRate"
-                      value={formData.vatRate}
-                      onChange={handleInputChange}
-                      placeholder="23.00"
-                      style={{ backgroundColor: '#2a2a2a', border: '1px solid #333333', color: '#ffffff' }}
-                    />
-                    <InputGroup.Text style={{ backgroundColor: '#2a2a2a', border: '1px solid #333333', color: '#ffffff' }}>%</InputGroup.Text>
-                  </InputGroup>
                 </Form.Group>
               </Col>
             </Row>

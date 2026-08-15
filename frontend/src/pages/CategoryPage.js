@@ -30,7 +30,6 @@ const CategoryPage = () => {
     defaultValues: {
       name: '',
       description: '',
-      vatRate: '0.00',
       displayOnPos: true,
       isActive: true
     }
@@ -55,7 +54,7 @@ const CategoryPage = () => {
 
   const handleCreateCategory = () => {
     setEditingCategory(null);
-    reset({ name: '', description: '', vatRate: '0.00', displayOnPos: true, isActive: true });
+    reset({ name: '', description: '', displayOnPos: true, isActive: true });
     setShowModal(true);
   };
 
@@ -64,7 +63,6 @@ const CategoryPage = () => {
     reset({
       name: category.name,
       description: category.description || '',
-      vatRate: category.vatRate !== null && category.vatRate !== undefined ? parseFloat(category.vatRate).toFixed(2) : '0.00',
       displayOnPos: category.displayOnPos !== null && category.displayOnPos !== undefined ? category.displayOnPos : true,
       isActive: category.isActive !== null && category.isActive !== undefined ? category.isActive : true
     });
@@ -96,17 +94,9 @@ const CategoryPage = () => {
     setSuccess(null);
     
     try {
-      // Ensure VAT rate is set - allow 0, default to 0 if empty or null (shouldn't happen due to validation, but safety check)
-      const vatValue = data.vatRate !== null && data.vatRate !== undefined && data.vatRate.toString().trim() !== '' 
-        ? parseFloat(data.vatRate) 
-        : 0.00;
-      
-      // Ensure it's a valid number and not NaN (0 is valid)
-      const finalVatRate = isNaN(vatValue) ? 0.00 : vatValue;
-      
       const categoryData = {
         ...data,
-        vatRate: finalVatRate,
+        vatRate: 0,
         isActive: data.isActive !== null && data.isActive !== undefined ? data.isActive : true,
         displayOnPos: data.displayOnPos !== null && data.displayOnPos !== undefined ? data.displayOnPos : true
       };
@@ -224,9 +214,8 @@ const CategoryPage = () => {
                 <thead style={{ backgroundColor: '#2a2a2a', color: '#ffffff' }}>
                   <tr>
                     <th style={{ width: '5%' }}>#</th>
-                    <th style={{ width: '20%' }}>Name</th>
-                    <th style={{ width: '30%' }}>Description</th>
-                    <th style={{ width: '10%' }}>VAT Rate</th>
+                    <th style={{ width: '25%' }}>Name</th>
+                    <th style={{ width: '35%' }}>Description</th>
                     <th style={{ width: '12%' }}>Display on POS</th>
                     <th style={{ width: '13%' }}>Created</th>
                     <th style={{ width: '10%' }}>Actions</th>
@@ -243,9 +232,6 @@ const CategoryPage = () => {
                         {category.description || (
                           <span className="text-muted">No description</span>
                         )}
-                      </td>
-                      <td>
-                        <strong>{(category.vatRate !== null && category.vatRate !== undefined) ? parseFloat(category.vatRate).toFixed(2) : '0.00'}%</strong>
                       </td>
                       <td>
                         <Badge bg={category.displayOnPos ? 'success' : 'secondary'}>
@@ -347,47 +333,6 @@ const CategoryPage = () => {
                   />
                 )}
               />
-            </Form.Group>
-
-            <Form.Group className="mb-3">
-              <Form.Label>VAT Rate (%) *</Form.Label>
-              <Controller
-                name="vatRate"
-                control={control}
-                rules={{ 
-                  required: 'VAT rate is required',
-                  min: { value: 0, message: 'VAT rate must be 0 or greater' },
-                  max: { value: 100, message: 'VAT rate must be 100 or less' },
-                  validate: (value) => {
-                    if (value === '' || value === null || value === undefined) {
-                      return 'VAT rate is required';
-                    }
-                    const numValue = parseFloat(value);
-                    if (isNaN(numValue)) {
-                      return 'VAT rate must be a valid number';
-                    }
-                    return true;
-                  }
-                }}
-                render={({ field }) => (
-                  <Form.Control
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="100"
-                    placeholder="23.00"
-                    {...field}
-                    isInvalid={!!errors.vatRate}
-                    style={{ backgroundColor: '#2a2a2a', border: '1px solid #333333', color: '#ffffff' }}
-                  />
-                )}
-              />
-              <Form.Control.Feedback type="invalid">
-                {errors.vatRate && errors.vatRate.message}
-              </Form.Control.Feedback>
-              <Form.Text style={{ color: '#aaaaaa' }}>
-                VAT rate for items in this category (0-100). Default: 23.00%
-              </Form.Text>
             </Form.Group>
 
             <Form.Group className="mb-3">

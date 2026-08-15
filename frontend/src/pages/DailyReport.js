@@ -10,14 +10,7 @@ const DailyReport = () => {
   const [error, setError] = useState(null);
   const [reportData, setReportData] = useState({
     paymentMethods: [],
-    categories: [],
-    vatInfo: {
-      totalVatAmount: 0,
-      totalAmountExcludingVat: 0,
-      totalAmountIncludingVat: 0
-    },
-    vatBreakdown: [],
-    includeVatInReports: true
+    categories: []
   });
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
@@ -111,13 +104,7 @@ const DailyReport = () => {
           ],
           categories: [
             { category: 'Total', count: 0, total: 0 }
-          ],
-          vatInfo: {
-            totalVatAmount: 0,
-            totalAmountExcludingVat: 0,
-            totalAmountIncludingVat: 0
-          },
-          vatBreakdown: []
+          ]
         });
         return;
       }
@@ -130,8 +117,6 @@ const DailyReport = () => {
       
       const totalCount = cashCount + cardCount;
       const totalAmount = cashTotal + cardTotal;
-      const totalVatAmount = parseFloat(dailyReport.totalVatAmount || 0);
-      const totalAmountExcludingVat = parseFloat(dailyReport.totalAmountExcludingVat || 0);
 
       // Process categories from API response
       const categoryData = dailyReport.categories || [];
@@ -141,23 +126,13 @@ const DailyReport = () => {
         total: parseFloat(cat.total || 0)
       }));
 
-      // Process VAT breakdown from API response
-      const vatBreakdown = dailyReport.vatBreakdown || [];
-
       setReportData({
         paymentMethods: [
           { label: 'cash', count: cashCount, total: cashTotal },
           { label: 'card', count: cardCount, total: cardTotal },
           { label: 'Total', count: totalCount, total: totalAmount }
         ],
-        categories: processedCategories,
-        vatInfo: {
-          totalVatAmount,
-          totalAmountExcludingVat,
-          totalAmountIncludingVat: totalAmount
-        },
-        vatBreakdown: vatBreakdown,
-        includeVatInReports: dailyReport.includeVatInReports !== false
+        categories: processedCategories
       });
 
     } catch (err) {
@@ -183,13 +158,7 @@ const DailyReport = () => {
         ],
         categories: [
           { category: 'Total', count: 0, total: 0 }
-        ],
-        vatInfo: {
-          totalVatAmount: 0,
-          totalAmountExcludingVat: 0,
-          totalAmountIncludingVat: 0
-        },
-        vatBreakdown: []
+        ]
       });
     } finally {
       if (currentRequestId === requestIdRef.current) {
@@ -273,23 +242,6 @@ const DailyReport = () => {
       lines.push(`"${c.category}",${c.count},${c.total.toFixed(2)}`);
     });
     lines.push('');
-
-    if (reportData.includeVatInReports && reportData.vatBreakdown && reportData.vatBreakdown.length > 0) {
-      lines.push('VAT Summary');
-      lines.push('VAT %,Gross,VAT,Net');
-      let totalGross = 0, totalVat = 0, totalNet = 0;
-      reportData.vatBreakdown.forEach(v => {
-        const gross = parseFloat(v.gross || 0);
-        const vatAmt = parseFloat(v.vatAmount || 0);
-        const net = parseFloat(v.net || 0);
-        const rate = parseFloat(v.vatRate || 0);
-        lines.push(`${rate.toFixed(1)}%,${gross.toFixed(2)},${vatAmt.toFixed(2)},${net.toFixed(2)}`);
-        totalGross += gross;
-        totalVat += vatAmt;
-        totalNet += net;
-      });
-      lines.push(`Total,${totalGross.toFixed(2)},${totalVat.toFixed(2)},${totalNet.toFixed(2)}`);
-    }
 
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -510,112 +462,6 @@ const DailyReport = () => {
             </div>
           )}
 
-              {/* VAT Breakdown Table */}
-              {reportData.includeVatInReports && reportData.vatBreakdown && reportData.vatBreakdown.length > 0 && (
-                <div className="mb-4 p-4 rounded" style={{ backgroundColor: '#1a1a1a', border: '1px solid #2a2a2a', borderRadius: '8px' }}>
-                  <h5 className="mb-3" style={{ color: '#ffffff' }}>VAT Summary</h5>
-                  <Table striped bordered hover className="mb-0">
-                    <thead style={{ backgroundColor: '#2a2a2a', color: '#ffffff' }}>
-                      <tr>
-                        <th style={{ color: '#ffffff' }}>VAT %</th>
-                        <th style={{ color: '#ffffff' }}>Gross</th>
-                        <th style={{ color: '#ffffff' }}>VAT</th>
-                        <th style={{ color: '#ffffff' }}>Net</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {reportData.vatBreakdown.map((vat, index) => {
-                        const gross = parseFloat(vat.gross || 0);
-                        const vatAmount = parseFloat(vat.vatAmount || 0);
-                        const net = parseFloat(vat.net || 0);
-                        const rate = parseFloat(vat.vatRate || 0);
-                        return (
-                          <tr key={index} style={{ backgroundColor: '#2a2a2a', color: '#ffffff' }}>
-                            <td className="fw-bold" style={{ color: '#ffffff' }}>{rate.toFixed(1)}%</td>
-                            <td className="text-end" style={{ color: '#ffffff' }}>€ {gross.toFixed(2)}</td>
-                            <td className="text-end" style={{ color: '#ffffff' }}>€ {vatAmount.toFixed(2)}</td>
-                            <td className="text-end" style={{ color: '#ffffff' }}>€ {net.toFixed(2)}</td>
-                          </tr>
-                        );
-                      })}
-                      {(() => {
-                        // Calculate weighted average VAT percentage
-                        let totalGrossForAvg = 0;
-                        let weightedVatSum = 0;
-                        reportData.vatBreakdown.forEach(vat => {
-                          const gross = parseFloat(vat.gross || 0);
-                          const rate = parseFloat(vat.vatRate || 0);
-                          totalGrossForAvg += gross;
-                          weightedVatSum += rate * gross;
-                        });
-                        const avgVatPercentage = totalGrossForAvg > 0 ? weightedVatSum / totalGrossForAvg : 0;
-                        
-                        // Calculate totals
-                        const totalGross = reportData.vatBreakdown.reduce((sum, vat) => sum + parseFloat(vat.gross || 0), 0);
-                        const totalVat = reportData.vatBreakdown.reduce((sum, vat) => sum + parseFloat(vat.vatAmount || 0), 0);
-                        const totalNet = reportData.vatBreakdown.reduce((sum, vat) => sum + parseFloat(vat.net || 0), 0);
-                        
-                        return (
-                          <>
-                            {avgVatPercentage > 0 && (
-                              <tr style={{ backgroundColor: '#2a2a2a', color: '#ffffff' }}>
-                                <td className="fw-bold" style={{ color: '#ffffff' }}>Avg {Math.round(avgVatPercentage)}%</td>
-                                <td className="text-end" style={{ color: '#ffffff' }}>-</td>
-                                <td className="text-end" style={{ color: '#ffffff' }}>-</td>
-                                <td className="text-end" style={{ color: '#ffffff' }}>-</td>
-                              </tr>
-                            )}
-                            <tr style={{ backgroundColor: '#3a3a3a', color: '#ffffff' }}>
-                              <td className="fw-bold" style={{ color: '#ffffff' }}>Total</td>
-                              <td className="text-end fw-bold" style={{ color: '#ffffff' }}>€ {totalGross.toFixed(2)}</td>
-                              <td className="text-end fw-bold" style={{ color: '#ffffff' }}>€ {totalVat.toFixed(2)}</td>
-                              <td className="text-end fw-bold" style={{ color: '#ffffff' }}>€ {totalNet.toFixed(2)}</td>
-                            </tr>
-                          </>
-                        );
-                      })()}
-                    </tbody>
-                  </Table>
-                </div>
-              )}
-
-          {/* VAT Summary Section (Fallback if no breakdown) */}
-          {reportData.includeVatInReports && reportData.vatInfo && (!reportData.vatBreakdown || reportData.vatBreakdown.length === 0) && (
-            <div className="col-md-6 mb-4">
-              <div className="card h-100" style={{ backgroundColor: '#2a2a2a', border: '1px solid #333333' }}>
-                <div className="card-header" style={{ backgroundColor: '#2a2a2a', borderBottom: '1px solid #333333', color: '#ffffff' }}>
-                  <h5 className="card-title mb-0" style={{ color: '#ffffff' }}>
-                    <i className="bi bi-percent me-2" style={{ color: '#ffffff' }}></i>
-                    VAT Summary
-                  </h5>
-                </div>
-                <div className="card-body" style={{ backgroundColor: '#2a2a2a', color: '#ffffff' }}>
-                  <Table striped bordered hover className="mb-0">
-                    <thead style={{ backgroundColor: '#2a2a2a', color: '#ffffff' }}>
-                      <tr>
-                        <th style={{ color: '#ffffff' }}>Description</th>
-                        <th style={{ color: '#ffffff' }}>Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr style={{ backgroundColor: '#2a2a2a', color: '#ffffff' }}>
-                        <td className="fw-bold" style={{ color: '#ffffff' }}>Amount Excluding VAT</td>
-                        <td className="text-end fw-bold" style={{ color: '#ffffff' }}>€ {reportData.vatInfo.totalAmountExcludingVat.toFixed(2)}</td>
-                      </tr>
-                      <tr style={{ backgroundColor: '#2a2a2a', color: '#ffffff' }}>
-                        <td className="fw-bold" style={{ color: '#ffffff' }}>Total VAT Amount</td>
-                        <td className="text-end fw-bold" style={{ color: '#ffffff' }}>€ {reportData.vatInfo.totalVatAmount.toFixed(2)}</td>
-                      </tr>
-                      <tr style={{ backgroundColor: '#3a3a3a', color: '#ffffff' }}>
-                        <td className="fw-bold" style={{ color: '#ffffff' }}>Total Amount Including VAT</td>
-                        <td className="text-end fw-bold" style={{ color: '#ffffff' }}>€ {reportData.vatInfo.totalAmountIncludingVat.toFixed(2)}</td>
-                      </tr>
-                    </tbody>
-                  </Table>
-                </div>
-              </div>
-            </div>
-          )}
           </Card.Body>
         </Card>
       </div>

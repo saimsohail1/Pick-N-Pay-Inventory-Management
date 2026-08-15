@@ -31,7 +31,6 @@ const SalesPage = () => {
   const [categories, setCategories] = useState([]);
   const [companyName, setCompanyName] = useState("Inventory System");
   const [companyAddress, setCompanyAddress] = useState('');
-  const [isB2bMode, setIsB2bMode] = useState(false);
   const [lastSale, setLastSale] = useState(null);
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -53,7 +52,6 @@ const SalesPage = () => {
   const cashPaymentTimeoutRef = useRef(null);
   const [checkoutDialogOpen, setCheckoutDialogOpen] = useState(false);
   const [cashAmount, setCashAmount] = useState('');
-  const [selectedVatRate, setSelectedVatRate] = useState(null); // Selected VAT rate for the sale
   const [cashConfirmDialogOpen, setCashConfirmDialogOpen] = useState(false);
   const [changeDue, setChangeDue] = useState(0);
   const [splitPaymentDialogOpen, setSplitPaymentDialogOpen] = useState(false);
@@ -62,13 +60,11 @@ const SalesPage = () => {
   const [itemNotFoundDialogOpen, setItemNotFoundDialogOpen] = useState(false);
   const [scannedBarcode, setScannedBarcode] = useState('');
   const [registerItemDialogOpen, setRegisterItemDialogOpen] = useState(false);
-  const [vatManuallyChanged, setVatManuallyChanged] = useState(false);
   const [newItem, setNewItem] = useState({
     name: '',
     barcode: '',
     price: '',
     stockQuantity: '',
-    vatRate: '23.00', // Default 23% VAT
     categoryId: ''
   });
   const [selectedCartItem, setSelectedCartItem] = useState(null);
@@ -264,7 +260,6 @@ const SalesPage = () => {
       const response = await companySettingsAPI.get();
       setCompanyName(response.data.companyName || "Inventory System");
       setCompanyAddress(response.data.address || '');
-      setIsB2bMode(response.data.includeVatInReports === false);
     } catch (error) {
       console.error('Failed to fetch company name:', error);
       // Keep default name if fetch fails
@@ -376,8 +371,6 @@ const SalesPage = () => {
         return updatedCart;
       } else {
         // Add new sale item at the beginning (latest first)
-        // Default VAT: 0% for Manual Sale, 23% for Quick Sale
-        const defaultVatRate = label === 'Manual Sale' ? 0.00 : 23.00;
         const saleItem = {
           id: Date.now() + Math.random(),
           itemId: null,
@@ -385,8 +378,7 @@ const SalesPage = () => {
           itemBarcode: 'N/A',
           quantity: 1,
           unitPrice: validPrice,
-          totalPrice: validPrice,
-          vatRate: defaultVatRate
+          totalPrice: validPrice
         };
         return [saleItem, ...currentCart];
       }
@@ -401,8 +393,7 @@ const SalesPage = () => {
       itemBarcode: item.barcode,
       quantity: 1,
       unitPrice: item.price,
-      totalPrice: item.price,
-      vatRate: item.vatRate != null ? item.vatRate : 23.00
+      totalPrice: item.price
     };
     addOrUpdateCartItem(newCartItem);
     setScannerOpen(false);
@@ -487,8 +478,7 @@ const SalesPage = () => {
         itemBarcode: item.barcode,
         quantity: data.quantity,
         unitPrice: data.unitPrice,
-        totalPrice: data.unitPrice * data.quantity,
-        vatRate: item.vatRate != null ? item.vatRate : 23.00 // Add VAT rate from item (0 is valid)
+        totalPrice: data.unitPrice * data.quantity
       };
 
     addOrUpdateCartItem(newCartItem, data.quantity);
@@ -797,28 +787,26 @@ const SalesPage = () => {
     setCheckoutDialogOpen(false);
 
     try {
-      // Calculate total amount from original prices (actual price customer pays - including VAT)
+      // Prices are the final amount charged; the total is just the sum of line totals.
       let totalAmount = 0;
       const saleItems = cart.map((item) => {
-        // Get the actual price the customer pays (with discounts, including original VAT)
+        // Get the actual price the customer pays (after discounts)
         const actualItemPrice = calculateDiscountedItemPrice(item);
         
         // Add to total - this is the actual price paid
         totalAmount += actualItemPrice;
         
-        // For sale items, store the actual price paid and the individual item VAT rate
-        // The backend will calculate VAT breakdown based on individual item VAT rate
         return {
           itemId: item.itemId,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
-          totalPrice: actualItemPrice, // Store actual price paid (including original VAT)
-          vatRate: item.vatRate != null ? item.vatRate : 23.00 // Use individual item VAT rate (0 is valid)
+          totalPrice: actualItemPrice,
+          vatRate: 0
         };
       });
 
       const saleData = {
-        totalAmount: totalAmount, // Total is actual price paid (including VAT)
+        totalAmount: totalAmount,
         subtotalAmount: calculateSubtotal(),
         discountAmount: calculateDiscountAmount(),
         discountType: appliedDiscount?.type || null,
@@ -826,7 +814,7 @@ const SalesPage = () => {
         paymentMethod: 'CASH',
         saleItems: saleItems,
         userId: user?.id || null,
-        selectedVatRate: null, // No longer using selectedVatRate - each item has its own VAT
+        selectedVatRate: null,
         cashAmount: parseFloat(cashAmount || 0),
         changeDue: parseFloat(cashAmount || 0) > 0 ? (parseFloat(cashAmount || 0) - totalAmount) : 0
       };
@@ -890,28 +878,26 @@ const SalesPage = () => {
     setCheckoutDialogOpen(false);
 
     try {
-      // Calculate total amount from original prices (actual price customer pays - including VAT)
+      // Prices are the final amount charged; the total is just the sum of line totals.
       let totalAmount = 0;
       const saleItems = cart.map((item) => {
-        // Get the actual price the customer pays (with discounts, including original VAT)
+        // Get the actual price the customer pays (after discounts)
         const actualItemPrice = calculateDiscountedItemPrice(item);
         
         // Add to total - this is the actual price paid
         totalAmount += actualItemPrice;
         
-        // For sale items, store the actual price paid and the individual item VAT rate
-        // The backend will calculate VAT breakdown based on individual item VAT rate
         return {
           itemId: item.itemId,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
-          totalPrice: actualItemPrice, // Store actual price paid (including original VAT)
-          vatRate: item.vatRate != null ? item.vatRate : 23.00 // Use individual item VAT rate (0 is valid)
+          totalPrice: actualItemPrice,
+          vatRate: 0
         };
       });
 
       const saleData = {
-        totalAmount: totalAmount, // Total is actual price paid (including VAT)
+        totalAmount: totalAmount,
         subtotalAmount: calculateSubtotal(),
         discountAmount: calculateDiscountAmount(),
         discountType: appliedDiscount?.type || null,
@@ -919,7 +905,7 @@ const SalesPage = () => {
         paymentMethod: 'CARD',
         saleItems: saleItems,
         userId: user?.id || null,
-        selectedVatRate: null, // No longer using selectedVatRate - each item has its own VAT
+        selectedVatRate: null,
       };
 
       const response = await salesAPI.create(saleData);
@@ -1009,23 +995,21 @@ const SalesPage = () => {
         throw new Error('At least one payment method must have an amount greater than 0');
       }
 
-      // Calculate total amount from original prices (actual price customer pays - including VAT)
+      // Prices are the final amount charged; the total is just the sum of line totals.
       let calculatedTotalAmount = 0;
       const saleItems = cart.map((item) => {
-        // Get the actual price the customer pays (with discounts, including original VAT)
+        // Get the actual price the customer pays (after discounts)
         const actualItemPrice = calculateDiscountedItemPrice(item);
         
         // Add to total - this is the actual price paid
         calculatedTotalAmount += actualItemPrice;
         
-        // For sale items, store the actual price paid and the individual item VAT rate
-        // The backend will calculate VAT breakdown based on individual item VAT rate
         return {
           itemId: item.itemId,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
-          totalPrice: actualItemPrice, // Store actual price paid (including original VAT)
-          vatRate: item.vatRate != null ? item.vatRate : 23.00 // Use individual item VAT rate (0 is valid)
+          totalPrice: actualItemPrice,
+          vatRate: 0
         };
       });
 
@@ -1045,7 +1029,7 @@ const SalesPage = () => {
       }
 
       const saleData = {
-        totalAmount: calculatedTotalAmount, // Total is actual price paid (including VAT)
+        totalAmount: calculatedTotalAmount,
         subtotalAmount: calculateSubtotal(),
         discountAmount: calculateDiscountAmount(),
         discountType: appliedDiscount?.type || null,
@@ -1054,7 +1038,7 @@ const SalesPage = () => {
         paymentSplits: paymentSplits,
         saleItems: saleItems,
         userId: user?.id || null,
-        selectedVatRate: null, // No longer using selectedVatRate - each item has its own VAT
+        selectedVatRate: null,
       };
 
       console.log('Sending split payment sale data:', JSON.stringify(saleData, null, 2));
@@ -1180,8 +1164,7 @@ const SalesPage = () => {
       itemBarcode: item.barcode || 'N/A',
       quantity: 1,
       unitPrice: parseFloat(item.price),
-      totalPrice: parseFloat(item.price),
-      vatRate: item.vatRate != null ? item.vatRate : 23.00 // Add VAT rate from item (0 is valid)
+      totalPrice: parseFloat(item.price)
     };
 
     addOrUpdateCartItem(cartItem);
@@ -1270,7 +1253,6 @@ const SalesPage = () => {
         generalExpiryDate: fullItemData.generalExpiryDate,
         batchId: fullItemData.batchId,
         description: fullItemData.description,
-        vatRate: fullItemData.vatRate,
         isManualSale: false
       };
       
@@ -1303,20 +1285,6 @@ const SalesPage = () => {
             originalPrice: originalPrice,
             discountAmount: discountAmount,
             discountApplied: discountAmount > 0
-          };
-        }
-        return item;
-      })
-    );
-  };
-
-  const handleItemVatChange = (itemId, vatRate) => {
-    setCart(prevCart => 
-      prevCart.map(item => {
-        if (item.id === itemId) {
-          return {
-            ...item,
-            vatRate: parseFloat(vatRate)
           };
         }
         return item;
@@ -1362,8 +1330,7 @@ const SalesPage = () => {
               unitPrice: parseFloat(formData.price),
               quantity: originalCartQuantity, // Keep cart quantity unchanged
               totalPrice: parseFloat(formData.price) * originalCartQuantity,
-              itemBarcode: formData.barcode || item.itemBarcode || 'N/A',
-              vatRate: parseFloat(formData.vatRate) || item.vatRate || 0.00
+              itemBarcode: formData.barcode || item.itemBarcode || 'N/A'
             };
             return updatedItem;
           }
@@ -1387,7 +1354,7 @@ const SalesPage = () => {
         barcode: formData.barcode,
         price: parseFloat(formData.price),
         stockQuantity: parseInt(formData.stockQuantity) || itemToEdit.stockQuantity, // Update DB stock quantity
-        vatRate: parseFloat(formData.vatRate),
+        vatRate: 0,
         categoryId: formData.categoryId || null,
         description: formData.description || '',
         batchId: formData.batchId || '',
@@ -1412,7 +1379,6 @@ const SalesPage = () => {
             itemBarcode: formData.barcode || item.itemBarcode,
             description: formData.description || item.description,
             categoryId: formData.categoryId || item.categoryId,
-            vatRate: parseFloat(formData.vatRate) || item.vatRate,
             batchId: formData.batchId || item.batchId,
             generalExpiryDate: formData.generalExpiryDate || item.generalExpiryDate
           };
@@ -1650,12 +1616,9 @@ const SalesPage = () => {
     setCheckoutDialogOpen(true);
   };
 
-  const cartCellStyle = isB2bMode
-    ? { fontSize: '0.82rem', padding: '0.2rem 0.35rem', lineHeight: 1.2 }
-    : { fontSize: '1rem', padding: '0.6rem' };
-  const cartHeaderStyle = isB2bMode
-    ? { fontSize: '0.82rem', padding: '0.25rem 0.35rem' }
-    : { fontSize: '1rem', padding: '0.6rem' };
+  const cartCellStyle = { fontSize: '0.85rem', padding: '0.18rem 0.35rem', lineHeight: 1.15, verticalAlign: 'middle' };
+  const cartHeaderStyle = { fontSize: '0.8rem', padding: '0.25rem 0.35rem' };
+  const cartInputStyle = { fontSize: '0.75rem', padding: '0.1rem 0.3rem', height: '24px', backgroundColor: '#3a3a3a', border: '1px solid #4a4a4a', color: '#ffffff' };
 
   return (
     <div 
@@ -2126,17 +2089,12 @@ const SalesPage = () => {
                   <Table striped hover className="mb-0" size="sm">
                       <thead style={{ position: 'sticky', top: 0, zIndex: 1, backgroundColor: '#2a2a2a', color: '#ffffff' }}>
                         <tr>
-                          <th style={{ width: isB2bMode ? '5%' : '6%', ...cartHeaderStyle }}>#</th>
-                          <th style={{ width: isB2bMode ? '48%' : '35%', ...cartHeaderStyle }}>Item</th>
-                          <th className="text-end" style={{ width: isB2bMode ? '12%' : '10%', ...cartHeaderStyle }}>{isB2bMode ? 'Rate' : 'Price'}</th>
-                          <th className="text-center" style={{ width: isB2bMode ? '10%' : '8%', ...cartHeaderStyle }}>Qty</th>
-                          {!isB2bMode && (
-                            <th className="text-end" style={{ width: '8%', ...cartHeaderStyle }}>Discount</th>
-                          )}
-                          {!isB2bMode && (
-                            <th className="text-center" style={{ width: '10%', ...cartHeaderStyle }}>VAT</th>
-                          )}
-                          <th className="text-end" style={{ width: isB2bMode ? '15%' : '13%', ...cartHeaderStyle }}>Total</th>
+                          <th style={{ width: '6%', ...cartHeaderStyle }}>ID</th>
+                          <th style={{ width: '43%', ...cartHeaderStyle }}>Item</th>
+                          <th className="text-end" style={{ width: '12%', ...cartHeaderStyle }}>Price</th>
+                          <th className="text-center" style={{ width: '10%', ...cartHeaderStyle }}>Quantity</th>
+                          <th className="text-end" style={{ width: '14%', ...cartHeaderStyle }}>Discount</th>
+                          <th className="text-end" style={{ width: '15%', ...cartHeaderStyle }}>Total</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2150,25 +2108,25 @@ const SalesPage = () => {
                             <td style={cartCellStyle}>{index + 1}</td>
                             <td style={cartCellStyle}>
                             <div>
-                                <strong style={{ fontSize: isB2bMode ? '0.85rem' : '1.1rem', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: isB2bMode ? 'nowrap' : 'normal' }}>
-                                  {isB2bMode ? `${item.quantity}x ${item.itemName}` : item.itemName}
+                                <strong style={{ fontSize: '0.9rem', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {item.itemName}
                                 </strong>
-                                {!isB2bMode && item.itemBarcode && item.itemBarcode !== 'N/A' && (
-                                  <small className="d-block" style={{ fontSize: '0.8rem', color: '#aaaaaa' }}>
-                                    <i className="bi bi-upc" style={{ fontSize: '0.7rem' }}></i> {item.itemBarcode}
+                                {item.itemBarcode && item.itemBarcode !== 'N/A' && (
+                                  <small className="d-block" style={{ fontSize: '0.68rem', color: '#aaaaaa' }}>
+                                    <i className="bi bi-upc" style={{ fontSize: '0.62rem' }}></i> {item.itemBarcode}
                                 </small>
                               )}
-                                {!isB2bMode && item.discountApplied && (
-                                  <small className="d-block" style={{ fontSize: '0.8rem', color: '#ffffff' }}>
-                                    <i className="bi bi-percent" style={{ fontSize: '0.7rem' }}></i> Discount Applied
+                                {item.discountApplied && (
+                                  <small className="d-block" style={{ fontSize: '0.68rem', color: '#ffffff' }}>
+                                    <i className="bi bi-percent" style={{ fontSize: '0.62rem' }}></i> Discount Applied
                                 </small>
                               )}
                             </div>
                           </td>
                             <td className="text-end" style={cartCellStyle}>
-                              {item.discountApplied && !isB2bMode ? (
+                              {item.discountApplied ? (
                                 <div>
-                                  <div className="text-decoration-line-through" style={{ fontSize: '0.9rem', color: '#aaaaaa' }}>
+                                  <div className="text-decoration-line-through" style={{ fontSize: '0.7rem', color: '#aaaaaa' }}>
                                     €{item.originalPrice.toFixed(2)}
                                   </div>
                                   <div className="fw-bold" style={{ color: '#ffffff' }}>
@@ -2182,7 +2140,6 @@ const SalesPage = () => {
                             <td className="text-center" style={cartCellStyle}>
                               <span className="fw-bold">{item.quantity}</span>
                             </td>
-                            {!isB2bMode && (
                             <td className="text-end" style={cartCellStyle}>
                               <Form.Control
                                 type="text"
@@ -2191,25 +2148,9 @@ const SalesPage = () => {
                                 value={item.discountAmount || ''}
                                 onChange={(e) => handleItemDiscountChange(item.id, e.target.value)}
                                 onClick={(e) => e.stopPropagation()}
-                                style={{ width: '60px', fontSize: '0.9rem', backgroundColor: '#3a3a3a', border: '1px solid #4a4a4a', color: '#ffffff' }}
+                                style={{ width: '58px', ...cartInputStyle }}
                               />
                             </td>
-                            )}
-                            {!isB2bMode && (
-                            <td className="text-center" style={cartCellStyle}>
-                              <Form.Select
-                                size="sm"
-                                value={item.vatRate != null ? item.vatRate : 23.00}
-                                onChange={(e) => handleItemVatChange(item.id, e.target.value)}
-                                onClick={(e) => e.stopPropagation()}
-                                style={{ width: '80px', fontSize: '0.9rem', backgroundColor: '#3a3a3a', border: '1px solid #4a4a4a', color: '#ffffff' }}
-                              >
-                                <option value="0">0%</option>
-                                <option value="13.5">13.5%</option>
-                                <option value="23">23%</option>
-                              </Form.Select>
-                            </td>
-                            )}
                             <td className="text-end fw-bold" style={cartCellStyle}>€{item.totalPrice.toFixed(2)}</td>
                           </tr>
                         ))}
@@ -3061,10 +3002,7 @@ const SalesPage = () => {
                     <div className="col-4">
                       <Button
                         className="w-100 py-4 btn-3d"
-                        onClick={() => {
-                          setCashAmount('');
-                          setSelectedVatRate(null);
-                        }}
+                        onClick={() => setCashAmount('')}
                         style={{ fontSize: '1.5rem', fontWeight: 'bold', backgroundColor: '#3a3a3a', color: '#ffffff' }}
                       >
                         C
@@ -3273,26 +3211,22 @@ const SalesPage = () => {
                 
                 if (cachedData) {
                   // Restore cached form data
-                  setVatManuallyChanged(true); // Assume VAT was manually set if cached
                   setNewItem({
                     name: cachedData.name || '',
                     barcode: scannedBarcode,
                     price: cachedData.price || '',
                     stockQuantity: cachedData.stockQuantity || '',
-                    vatRate: cachedData.vatRate != null ? cachedData.vatRate : '23.00', // 0 is valid VAT rate
                     categoryId: cachedData.categoryId || ''
                   });
                   setSuccess('Previous form data restored for this barcode!');
                   addTimeout(() => setSuccess(null), 3000);
                 } else {
                   // No cached data, start fresh
-                  setVatManuallyChanged(false);
                   setNewItem({
                     name: '',
                     barcode: scannedBarcode,
                     price: '',
                     stockQuantity: '',
-                    vatRate: '23.00',
                     categoryId: ''
                   });
                 }
@@ -3383,44 +3317,11 @@ const SalesPage = () => {
             </Form.Group>
 
             <Form.Group className="mb-3">
-              <Form.Label>VAT Rate (%) *</Form.Label>
-              <InputGroup>
-                <Form.Control
-                  type="number"
-                  step="0.01"
-                  placeholder="23.00"
-                  value={newItem.vatRate}
-                  onChange={(e) => {
-                    setVatManuallyChanged(true); // Mark as manually changed
-                    const updatedItem = { ...newItem, vatRate: e.target.value };
-                    setNewItem(updatedItem);
-                    saveFormToCache(newItem.barcode, updatedItem);
-                  }}
-                  required
-                  style={{ backgroundColor: '#3a3a3a', border: '1px solid #4a4a4a', color: '#ffffff' }}
-                />
-                <InputGroup.Text style={{ backgroundColor: '#3a3a3a', border: '1px solid #4a4a4a', color: '#ffffff' }}>%</InputGroup.Text>
-              </InputGroup>
-            </Form.Group>
-
-            <Form.Group className="mb-3">
               <Form.Label>Category</Form.Label>
               <Form.Select
                 value={newItem.categoryId}
                 onChange={(e) => {
-                  const selectedCategoryId = e.target.value;
-                  const selectedCategory = categories.find(cat => cat.id === parseInt(selectedCategoryId));
-                  const updatedItem = { ...newItem, categoryId: selectedCategoryId };
-                  
-                  // Update VAT from category if not manually changed
-                  if (!vatManuallyChanged) {
-                    if (selectedCategory && selectedCategory.vatRate) {
-                      updatedItem.vatRate = parseFloat(selectedCategory.vatRate).toFixed(2);
-                    } else {
-                      updatedItem.vatRate = '23.00'; // Default if no category
-                    }
-                  }
-                  
+                  const updatedItem = { ...newItem, categoryId: e.target.value };
                   setNewItem(updatedItem);
                   saveFormToCache(newItem.barcode, updatedItem);
                 }}
@@ -3449,7 +3350,7 @@ const SalesPage = () => {
                   barcode: newItem.barcode,
                   price: parseFloat(newItem.price),
                   stockQuantity: parseInt(newItem.stockQuantity),
-                  vatRate: parseFloat(newItem.vatRate),
+                  vatRate: 0,
                   categoryId: newItem.categoryId && newItem.categoryId.trim() !== '' ? parseInt(newItem.categoryId) : null
                 };
                 
@@ -3467,7 +3368,6 @@ const SalesPage = () => {
                   barcode: '',
                   price: '',
                   stockQuantity: '',
-                  vatRate: '23.00',
                   categoryId: ''
                 });
                 
@@ -3479,7 +3379,7 @@ const SalesPage = () => {
                 setTimeout(() => setError(null), 5000);
               }
             }}
-            disabled={!newItem.name || !newItem.barcode || !newItem.price || !newItem.stockQuantity || !newItem.vatRate}
+            disabled={!newItem.name || !newItem.barcode || !newItem.price || !newItem.stockQuantity}
           >
             Register Item
           </Button>

@@ -338,45 +338,8 @@ export const createReceiptHTML = (sale, companyName = "Inventory System", compan
     return `${day}/${month}/${year}`;
   };
 
-  let subtotalExcludingVat = 0;
-  let totalVat = 0;
-  let averageVatRate = 0;
-  if (includeVatInReports) {
-    subtotalExcludingVat = sale.saleItems.reduce((sum, item) =>
-      sum + parseFloat(item.priceExcludingVat || 0), 0
-    );
-    totalVat = sale.saleItems.reduce((sum, item) =>
-      sum + parseFloat(item.vatAmount || 0), 0
-    );
-    if (subtotalExcludingVat > 0) {
-      averageVatRate = (totalVat / subtotalExcludingVat) * 100;
-    } else if (sale.saleItems.length > 0) {
-      const sumOfRates = sale.saleItems.reduce((sum, item) =>
-        sum + parseFloat(item.vatRate || 23), 0
-      );
-      averageVatRate = sumOfRates / sale.saleItems.length;
-    } else {
-      averageVatRate = 23;
-    }
-  }
-
-  const vatSummaryHtml = includeVatInReports ? `
-      <div class="item">
-        <span>Subtotal (excl. VAT):</span>
-        <span>€${subtotalExcludingVat.toFixed(2)}</span>
-      </div>
-      <div class="item">
-        <span>VAT (${Math.round(averageVatRate)}%):</span>
-        <span>€${totalVat.toFixed(2)}</span>
-      </div>` : '';
-
-  const vatNumberHtml = includeVatInReports ? `
-      <div class="vat-info">
-        <div class="center">VAT No: ${sale.vatNumber || 'N/A'}</div>
-      </div>` : '';
-
-  const documentTitle = includeVatInReports ? `Receipt - Sale #${sale.id}` : `Quotation #${sale.id}`;
-  const receiptLabel = includeVatInReports ? 'SALE RECEIPT' : 'QUOTATION';
+  const documentTitle = `Receipt - Sale #${sale.id}`;
+  const receiptLabel = 'SALE RECEIPT';
 
   return `
     <!DOCTYPE html>
@@ -418,7 +381,6 @@ export const createReceiptHTML = (sale, companyName = "Inventory System", compan
         .header .company-address { font-size: 14px; font-weight: 600; margin-bottom: 3px; }
         .item { display: flex; justify-content: space-between; margin: 2px 0; font-size: 11px; font-weight: 600; }
         .total { border-top: 1px dashed #000; padding-top: 5px; margin-top: 10px; font-weight: 700; }
-        .vat-info { margin: 5px 0; font-size: 10px; font-weight: 600; }
         .footer { text-align: center; margin-top: 15px; font-size: 10px; font-weight: 600; }
         .divider { border-top: 1px dashed #000; margin: 5px 0; }
         .center { text-align: center; }
@@ -448,15 +410,12 @@ export const createReceiptHTML = (sale, companyName = "Inventory System", compan
       
       <div class="divider"></div>
       
-      ${vatSummaryHtml}
       <div class="total">
         <div class="item">
           <span><strong>TOTAL:</strong></span>
           <span><strong>€${parseFloat(sale.totalAmount).toFixed(2)}</strong></span>
         </div>
       </div>
-      
-      ${vatNumberHtml}
       
       <div class="divider"></div>
       
@@ -501,63 +460,6 @@ export const createZReportHTML = (reportData, companyName = "Inventory System", 
     // Single date - format it as "DD/MM/YYYY"
     return formatSingleDate(dateStr);
   };
-
-  const includeVatInReports = reportData.includeVatInReports !== false;
-
-  // Process VAT breakdown from backend (skipped in B2B / quotation mode)
-  let vatRows = [];
-  let totalGross = 0;
-  let totalVat = 0;
-  let totalNet = 0;
-  let weightedVatSum = 0;
-  let totalGrossForAvg = 0;
-  
-  if (includeVatInReports && reportData.vatBreakdown && reportData.vatBreakdown.length > 0) {
-    // Use backend-provided VAT breakdown
-    vatRows = reportData.vatBreakdown.map(vat => {
-      const gross = parseFloat(vat.gross || 0);
-      const vatAmount = parseFloat(vat.vatAmount || 0);
-      const net = parseFloat(vat.net || 0);
-      const rate = parseFloat(vat.vatRate || 0);
-      
-      totalGross += gross;
-      totalVat += vatAmount;
-      totalNet += net;
-      
-      // Calculate weighted average (weight by gross amount)
-      weightedVatSum += rate * gross;
-      totalGrossForAvg += gross;
-      
-      return {
-        rate: `${rate.toFixed(1)}%`,
-        gross: gross,
-        vat: vatAmount,
-        net: net
-      };
-    });
-  } else if (includeVatInReports && reportData.vatInfo) {
-    // Fallback to old format if breakdown not available
-    const gross = parseFloat(reportData.vatInfo.totalAmountIncludingVat || 0);
-    const vat = parseFloat(reportData.vatInfo.totalVatAmount || 0);
-    const net = parseFloat(reportData.vatInfo.totalAmountExcludingVat || 0);
-    
-    // Calculate average VAT percentage
-    const avgVatRate = gross > 0 ? (vat / net) * 100 : 0;
-    
-    vatRows = [{
-      rate: `${Math.round(avgVatRate)}%`,
-      gross: gross,
-      vat: vat,
-      net: net
-    }];
-    
-    totalGross = gross;
-    totalVat = vat;
-    totalNet = net;
-  }
-  
-  // Calculate weighted average VAT percentage
-  const avgVatPercentage = totalGrossForAvg > 0 ? weightedVatSum / totalGrossForAvg : 0;
 
   return `
     <!DOCTYPE html>
@@ -788,53 +690,6 @@ export const createZReportHTML = (reportData, companyName = "Inventory System", 
         </table>
       </div>
       
-      ${includeVatInReports ? `
-      <div class="divider"></div>
-      
-      <div class="section">
-        <table>
-          <thead>
-            <tr>
-              <th>VAT %</th>
-              <th class="right">Gross</th>
-              <th class="right">VAT</th>
-              <th class="right">Net</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${vatRows.length > 0 ? vatRows.map(vat => `
-              <tr>
-                <td>${vat.rate}</td>
-                <td class="currency">€ ${vat.gross.toFixed(2)}</td>
-                <td class="currency">€ ${vat.vat.toFixed(2)}</td>
-                <td class="currency">€ ${vat.net.toFixed(2)}</td>
-              </tr>
-            `).join('') : `
-              <tr>
-                <td>N/A</td>
-                <td class="currency">€ 0.00</td>
-                <td class="currency">€ 0.00</td>
-                <td class="currency">€ 0.00</td>
-              </tr>
-            `}
-            ${vatRows.length > 0 && avgVatPercentage > 0 ? `
-              <tr>
-                <td>Avg ${Math.round(avgVatPercentage)}%</td>
-                <td class="currency">-</td>
-                <td class="currency">-</td>
-                <td class="currency">-</td>
-            </tr>
-            ` : ''}
-            <tr class="total-row">
-              <td>Total</td>
-              <td class="currency">€ ${totalGross.toFixed(2)}</td>
-              <td class="currency">€ ${totalVat.toFixed(2)}</td>
-              <td class="currency">€ ${totalNet.toFixed(2)}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      ` : ''}
     </body>
     </html>
   `;

@@ -25,6 +25,8 @@ import EditItemDialog from '../components/EditItemDialog';
 import JsBarcode from 'jsbarcode';
 import { directPrint, printOrderTickets } from '../utils/printUtils';
 
+const AUTO_PRINT_STORAGE_KEY = 'adamGreenAutoPrintOrders';
+
 const SalesPage = () => {
   const [cart, setCart] = useState([]);
   const [items, setItems] = useState([]);
@@ -32,6 +34,14 @@ const SalesPage = () => {
   const [companyName, setCompanyName] = useState("ADAMS GREEN");
   const [companyAddress, setCompanyAddress] = useState('');
   const [lastSale, setLastSale] = useState(null);
+  const [autoPrintOrders, setAutoPrintOrders] = useState(() => {
+    try {
+      const saved = localStorage.getItem(AUTO_PRINT_STORAGE_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
@@ -323,6 +333,20 @@ const SalesPage = () => {
     }
   };
   
+  const toggleAutoPrintOrders = () => {
+    setAutoPrintOrders((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(AUTO_PRINT_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors; in-memory toggle still works for this session.
+      }
+      setSuccess(next ? 'Auto-print ON — tickets print after each sale' : 'Auto-print OFF');
+      addTimeout(() => setSuccess(null), 2500);
+      return next;
+    });
+  };
+
   const printSaleDocuments = async (sale) => {
     if (!(window.electron && window.electron.ipcRenderer)) {
       return;
@@ -332,6 +356,11 @@ const SalesPage = () => {
 
   const afterSaleSaved = async (sale, successMessage) => {
     setLastSale(sale);
+    if (!autoPrintOrders) {
+      setSuccess(successMessage);
+      addTimeout(() => setSuccess(null), 3000);
+      return;
+    }
     try {
       await printSaleDocuments(sale);
       setSuccess(successMessage);
@@ -820,7 +849,12 @@ const SalesPage = () => {
       };
 
       const response = await salesAPI.create(saleData);
-      await afterSaleSaved(response.data, 'Cash payment completed — customer and staff slips printing.');
+      await afterSaleSaved(
+        response.data,
+        autoPrintOrders
+          ? 'Cash payment completed — customer and staff slips printing.'
+          : 'Cash payment completed.'
+      );
       
       setCart([]);
       setCashAmount('');
@@ -894,7 +928,12 @@ const SalesPage = () => {
       };
 
       const response = await salesAPI.create(saleData);
-      await afterSaleSaved(response.data, 'Card payment completed — customer and staff slips printing.');
+      await afterSaleSaved(
+        response.data,
+        autoPrintOrders
+          ? 'Card payment completed — customer and staff slips printing.'
+          : 'Card payment completed.'
+      );
       
       setCart([]);
       setAppliedDiscount(null); // Clear discount after sale
@@ -1023,7 +1062,12 @@ const SalesPage = () => {
       };
 
       const response = await salesAPI.create(saleData);
-      await afterSaleSaved(response.data, 'Split payment completed — customer and staff slips printing.');
+      await afterSaleSaved(
+        response.data,
+        autoPrintOrders
+          ? 'Split payment completed — customer and staff slips printing.'
+          : 'Split payment completed.'
+      );
       
       setCart([]);
       setSplitCashAmount('');
@@ -2436,6 +2480,23 @@ const SalesPage = () => {
                   >
                     <i className="bi bi-cart-x me-2"></i>
                   CLEAR CART
+                </Button>
+                <Button
+                  size="lg"
+                  className="btn-3d"
+                  onClick={toggleAutoPrintOrders}
+                  title={autoPrintOrders ? 'Turn off auto-print after each sale' : 'Turn on auto-print after each sale'}
+                  style={{
+                    fontSize: '1rem',
+                    padding: '0.5rem 1rem',
+                    minHeight: '40px',
+                    backgroundColor: autoPrintOrders ? '#1b5e20' : '#3a3a3a',
+                    color: '#ffffff',
+                    border: autoPrintOrders ? '1px solid #4caf50' : '1px solid #666666'
+                  }}
+                >
+                  <i className={`bi ${autoPrintOrders ? 'bi-printer-fill' : 'bi-printer'} me-2`}></i>
+                  {autoPrintOrders ? 'AUTO PRINT ON' : 'AUTO PRINT OFF'}
                 </Button>
                 {lastSale && (
                   <Button 

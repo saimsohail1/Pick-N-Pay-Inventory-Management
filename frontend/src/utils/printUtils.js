@@ -317,8 +317,6 @@ export const createReceiptHTML = (sale, companyName = "ADAMS GREEN", companyAddr
         .header { text-align: center; border-bottom: 1px dashed #000; padding-bottom: 5px; margin-bottom: 10px; }
         .header .company-name { font-size: 16px; font-weight: 700; margin-bottom: 3px; }
         .header .company-address { font-size: 14px; font-weight: 600; margin-bottom: 3px; }
-        .order-no { font-size: 28px; font-weight: 700; line-height: 1.1; margin: 6px 0 4px; letter-spacing: 1px; }
-        .order-no-label { font-size: 12px; font-weight: 700; letter-spacing: 1px; }
         .item { display: flex; justify-content: space-between; margin: 2px 0; font-size: 11px; font-weight: 600; }
         .total { border-top: 1px dashed #000; padding-top: 5px; margin-top: 10px; font-weight: 700; }
         .vat-info { margin: 5px 0; font-size: 10px; font-weight: 600; }
@@ -334,10 +332,6 @@ export const createReceiptHTML = (sale, companyName = "ADAMS GREEN", companyAddr
         <div class="center company-name">${companyName.toUpperCase()}</div>
         ${companyAddress ? `<div class="center company-address">${companyAddress}</div>` : ''}
         <div class="center">SALE RECEIPT</div>
-        ${sale.displayOrderNo != null ? `
-        <div class="center order-no-label">ORDER NO</div>
-        <div class="center order-no">${sale.displayOrderNo}</div>
-        ` : ''}
         <div class="center">Date: ${formatReceiptDate(sale.saleDate)}</div>
         ${(() => {
           const when = sale.saleDate ? new Date(sale.saleDate) : null;
@@ -346,6 +340,7 @@ export const createReceiptHTML = (sale, companyName = "ADAMS GREEN", companyAddr
             : '';
         })()}
         <div class="center">Sale ID: ${sale.id}</div>
+        ${sale.displayOrderNo ? `<div class="center">Order No: ${sale.displayOrderNo}</div>` : ''}
         <div class="center">Cashier: ${cashierName || sale.user?.username || 'Unknown'}</div>
       </div>
       

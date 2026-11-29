@@ -23,7 +23,7 @@ import FullscreenIndicator from '../components/FullscreenIndicator';
 import SimpleBarcodeScanner from '../components/SimpleBarcodeScanner';
 import EditItemDialog from '../components/EditItemDialog';
 import JsBarcode from 'jsbarcode';
-import { directPrint, printReceiptRaw } from '../utils/printUtils';
+import { directPrint, printOrderTickets } from '../utils/printUtils';
 
 const SalesPage = () => {
   const [cart, setCart] = useState([]);
@@ -323,33 +323,37 @@ const SalesPage = () => {
     }
   };
   
-  const afterSaleSaved = async (sale, successMessage) => {
-    setLastSale(sale);
-    setSuccess(successMessage);
-    addTimeout(() => setSuccess(null), 3000);
+  const printSaleDocuments = async (sale) => {
+    if (!(window.electron && window.electron.ipcRenderer)) {
+      return;
+    }
+    await printOrderTickets(sale);
   };
 
-  const handlePrintLastOrder = async () => {
+  const afterSaleSaved = async (sale, successMessage) => {
+    setLastSale(sale);
+    try {
+      await printSaleDocuments(sale);
+      setSuccess(successMessage);
+      addTimeout(() => setSuccess(null), 3000);
+    } catch (printErr) {
+      console.error('Auto-print failed after sale:', printErr);
+      setError('Sale saved, but printing failed. Use PRINT LAST SALE to reprint the tickets.');
+      setTimeout(() => setError(null), 5000);
+    }
+  };
+
+  const handlePrintLastSale = async () => {
     if (!lastSale) {
-      setError('No recent order to print');
+      setError('No recent sale to print');
       setTimeout(() => setError(null), 3000);
       return;
     }
 
     try {
       if (window.electron && window.electron.ipcRenderer) {
-        await printReceiptRaw(
-          lastSale,
-          companyName,
-          companyAddress,
-          null,
-          user?.username || null
-        );
-        setSuccess(
-          lastSale.displayOrderNo
-            ? `Order #${lastSale.displayOrderNo} bill printed`
-            : 'Last order bill printed'
-        );
+        await printSaleDocuments(lastSale);
+        setSuccess('Order tickets reprinted');
         setTimeout(() => setSuccess(null), 3000);
         return;
       }
@@ -816,7 +820,7 @@ const SalesPage = () => {
       };
 
       const response = await salesAPI.create(saleData);
-      await afterSaleSaved(response.data, 'Cash payment completed.');
+      await afterSaleSaved(response.data, 'Cash payment completed — customer and staff slips printing.');
       
       setCart([]);
       setCashAmount('');
@@ -890,7 +894,7 @@ const SalesPage = () => {
       };
 
       const response = await salesAPI.create(saleData);
-      await afterSaleSaved(response.data, 'Card payment completed.');
+      await afterSaleSaved(response.data, 'Card payment completed — customer and staff slips printing.');
       
       setCart([]);
       setAppliedDiscount(null); // Clear discount after sale
@@ -1019,7 +1023,7 @@ const SalesPage = () => {
       };
 
       const response = await salesAPI.create(saleData);
-      await afterSaleSaved(response.data, 'Split payment completed.');
+      await afterSaleSaved(response.data, 'Split payment completed — customer and staff slips printing.');
       
       setCart([]);
       setSplitCashAmount('');
@@ -2434,20 +2438,15 @@ const SalesPage = () => {
                   CLEAR CART
                 </Button>
                 {lastSale && (
-                  <Button
-                    size="lg"
+                  <Button 
+                    size="lg" 
                     className="btn-3d"
-                    onClick={handlePrintLastOrder}
-                    title={
-                      lastSale.displayOrderNo
-                        ? `Print bill for order #${lastSale.displayOrderNo}`
-                        : 'Print bill for last order'
-                    }
-                    style={{ fontSize: '1rem', padding: '0.5rem 1rem', minHeight: '40px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
+                    onClick={handlePrintLastSale}
+                    title="Reprint customer and staff order tickets"
+                      style={{ fontSize: '1rem', padding: '0.5rem 1rem', minHeight: '40px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
                   >
                     <i className="bi bi-printer me-2"></i>
-                    PRINT LAST ORDER
-                    {lastSale.displayOrderNo != null ? ` #${lastSale.displayOrderNo}` : ''}
+                    PRINT LAST SALE
                   </Button>
                 )}
                 </div>

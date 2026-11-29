@@ -23,7 +23,7 @@ import FullscreenIndicator from '../components/FullscreenIndicator';
 import SimpleBarcodeScanner from '../components/SimpleBarcodeScanner';
 import EditItemDialog from '../components/EditItemDialog';
 import JsBarcode from 'jsbarcode';
-import { directPrint } from '../utils/printUtils';
+import { directPrint, printReceiptRaw } from '../utils/printUtils';
 
 const SalesPage = () => {
   const [cart, setCart] = useState([]);
@@ -31,6 +31,7 @@ const SalesPage = () => {
   const [categories, setCategories] = useState([]);
   const [companyName, setCompanyName] = useState("ADAMS GREEN");
   const [companyAddress, setCompanyAddress] = useState('');
+  const [lastSale, setLastSale] = useState(null);
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
@@ -322,9 +323,43 @@ const SalesPage = () => {
     }
   };
   
-  const afterSaleSaved = async (_sale, successMessage) => {
+  const afterSaleSaved = async (sale, successMessage) => {
+    setLastSale(sale);
     setSuccess(successMessage);
     addTimeout(() => setSuccess(null), 3000);
+  };
+
+  const handlePrintLastOrder = async () => {
+    if (!lastSale) {
+      setError('No recent order to print');
+      setTimeout(() => setError(null), 3000);
+      return;
+    }
+
+    try {
+      if (window.electron && window.electron.ipcRenderer) {
+        await printReceiptRaw(
+          lastSale,
+          companyName,
+          companyAddress,
+          null,
+          user?.username || null
+        );
+        setSuccess(
+          lastSale.displayOrderNo
+            ? `Order #${lastSale.displayOrderNo} bill printed`
+            : 'Last order bill printed'
+        );
+        setTimeout(() => setSuccess(null), 3000);
+        return;
+      }
+      setError('Receipt printing is only available in Electron app');
+      setTimeout(() => setError(null), 5000);
+    } catch (error) {
+      console.error('Print error:', error);
+      setError(`Print failed: ${error.message || 'Please check printer connection'}`);
+      setTimeout(() => setError(null), 5000);
+    }
   };
 
   // Helper function to add or update item in cart
@@ -2398,6 +2433,23 @@ const SalesPage = () => {
                     <i className="bi bi-cart-x me-2"></i>
                   CLEAR CART
                 </Button>
+                {lastSale && (
+                  <Button
+                    size="lg"
+                    className="btn-3d"
+                    onClick={handlePrintLastOrder}
+                    title={
+                      lastSale.displayOrderNo
+                        ? `Print bill for order #${lastSale.displayOrderNo}`
+                        : 'Print bill for last order'
+                    }
+                    style={{ fontSize: '1rem', padding: '0.5rem 1rem', minHeight: '40px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
+                  >
+                    <i className="bi bi-printer me-2"></i>
+                    PRINT LAST ORDER
+                    {lastSale.displayOrderNo != null ? ` #${lastSale.displayOrderNo}` : ''}
+                  </Button>
+                )}
                 </div>
               </div>
             </div>

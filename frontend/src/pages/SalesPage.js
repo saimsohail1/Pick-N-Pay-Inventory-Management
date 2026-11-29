@@ -23,7 +23,7 @@ import FullscreenIndicator from '../components/FullscreenIndicator';
 import SimpleBarcodeScanner from '../components/SimpleBarcodeScanner';
 import EditItemDialog from '../components/EditItemDialog';
 import JsBarcode from 'jsbarcode';
-import { directPrint, printOrderTickets } from '../utils/printUtils';
+import { directPrint } from '../utils/printUtils';
 
 const SalesPage = () => {
   const [cart, setCart] = useState([]);
@@ -31,7 +31,6 @@ const SalesPage = () => {
   const [categories, setCategories] = useState([]);
   const [companyName, setCompanyName] = useState("ADAMS GREEN");
   const [companyAddress, setCompanyAddress] = useState('');
-  const [lastSale, setLastSale] = useState(null);
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
@@ -323,47 +322,9 @@ const SalesPage = () => {
     }
   };
   
-  const printSaleDocuments = async (sale) => {
-    if (!(window.electron && window.electron.ipcRenderer)) {
-      return;
-    }
-    await printOrderTickets(sale);
-  };
-
-  const afterSaleSaved = async (sale, successMessage) => {
-    setLastSale(sale);
-    try {
-      await printSaleDocuments(sale);
-      setSuccess(successMessage);
-      addTimeout(() => setSuccess(null), 3000);
-    } catch (printErr) {
-      console.error('Auto-print failed after sale:', printErr);
-      setError('Sale saved, but printing failed. Use PRINT LAST SALE to reprint the tickets.');
-      setTimeout(() => setError(null), 5000);
-    }
-  };
-
-  const handlePrintLastSale = async () => {
-    if (!lastSale) {
-      setError('No recent sale to print');
-      setTimeout(() => setError(null), 3000);
-      return;
-    }
-
-    try {
-      if (window.electron && window.electron.ipcRenderer) {
-        await printSaleDocuments(lastSale);
-        setSuccess('Order tickets reprinted');
-        setTimeout(() => setSuccess(null), 3000);
-        return;
-      }
-      setError('Receipt printing is only available in Electron app');
-      setTimeout(() => setError(null), 5000);
-    } catch (error) {
-      console.error('Print error:', error);
-      setError(`Print failed: ${error.message || 'Please check printer connection'}`);
-      setTimeout(() => setError(null), 5000);
-    }
+  const afterSaleSaved = async (_sale, successMessage) => {
+    setSuccess(successMessage);
+    addTimeout(() => setSuccess(null), 3000);
   };
 
   // Helper function to add or update item in cart
@@ -820,7 +781,7 @@ const SalesPage = () => {
       };
 
       const response = await salesAPI.create(saleData);
-      await afterSaleSaved(response.data, 'Cash payment completed — customer and staff slips printing.');
+      await afterSaleSaved(response.data, 'Cash payment completed.');
       
       setCart([]);
       setCashAmount('');
@@ -894,7 +855,7 @@ const SalesPage = () => {
       };
 
       const response = await salesAPI.create(saleData);
-      await afterSaleSaved(response.data, 'Card payment completed — customer and staff slips printing.');
+      await afterSaleSaved(response.data, 'Card payment completed.');
       
       setCart([]);
       setAppliedDiscount(null); // Clear discount after sale
@@ -1023,7 +984,7 @@ const SalesPage = () => {
       };
 
       const response = await salesAPI.create(saleData);
-      await afterSaleSaved(response.data, 'Split payment completed — customer and staff slips printing.');
+      await afterSaleSaved(response.data, 'Split payment completed.');
       
       setCart([]);
       setSplitCashAmount('');
@@ -2437,18 +2398,6 @@ const SalesPage = () => {
                     <i className="bi bi-cart-x me-2"></i>
                   CLEAR CART
                 </Button>
-                {lastSale && (
-                  <Button 
-                    size="lg" 
-                    className="btn-3d"
-                    onClick={handlePrintLastSale}
-                    title="Reprint customer and staff order tickets"
-                      style={{ fontSize: '1rem', padding: '0.5rem 1rem', minHeight: '40px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
-                  >
-                    <i className="bi bi-printer me-2"></i>
-                    PRINT LAST SALE
-                  </Button>
-                )}
                 </div>
               </div>
             </div>

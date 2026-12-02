@@ -23,6 +23,7 @@ import EditItemDialog from '../components/EditItemDialog';
 import JsBarcode from 'jsbarcode';
 import { directPrint, printStaffTicket, printUnpaidBill, printReceiptRaw } from '../utils/printUtils';
 import {
+  formatOrderTime,
   orderCardLabel,
   orderServiceLabel,
   partitionOpenOrders,
@@ -85,6 +86,7 @@ const SalesPage = () => {
   const [openOrders, setOpenOrders] = useState([]);
   const [ordersDialogOpen, setOrdersDialogOpen] = useState(false);
   const [kitchenOrderToDelete, setKitchenOrderToDelete] = useState(null);
+  const [clearOrdersSection, setClearOrdersSection] = useState(null); // 'EAT_IN' | 'TAKEAWAY' | null
   const [editingKitchenOrder, setEditingKitchenOrder] = useState(null);
   const [payingKitchenOrder, setPayingKitchenOrder] = useState(null);
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false);
@@ -390,6 +392,12 @@ const SalesPage = () => {
         </span>
         <span>€{parseFloat(order.totalAmount).toFixed(2)}</span>
       </div>
+      {formatOrderTime(order) && (
+        <div className="mt-1" style={{ color: '#aaaaaa', fontSize: '0.95rem' }}>
+          <i className="bi bi-clock me-1"></i>
+          {formatOrderTime(order)}
+        </div>
+      )}
       <div className="mt-2">
         {(order.items || []).map((item) => (
           <div key={item.id} className="d-flex justify-content-between small py-1">
@@ -448,19 +456,18 @@ const SalesPage = () => {
         ? await kitchenOrdersAPI.update(editingKitchenOrder.id, payload)
         : await kitchenOrdersAPI.create(payload);
       const order = response.data;
-      if (window.electron && window.electron.ipcRenderer) {
+      const wasEditing = !!editingKitchenOrder;
+      // Print kitchen slip only on first send — not when updating an existing order
+      if (!wasEditing && window.electron && window.electron.ipcRenderer) {
         try {
           await printStaffTicket(order);
         } catch (printErr) {
           console.error('Order ticket print failed:', printErr);
-          setError(editingKitchenOrder
-            ? 'Order updated, but the staff slip failed to print.'
-            : 'Order sent, but the staff slip failed to print.');
+          setError('Order sent, but the staff slip failed to print.');
           addTimeout(() => setError(null), 5000);
         }
       }
       const orderNo = order.displayOrderNo;
-      const wasEditing = !!editingKitchenOrder;
       const sentLabel = orderServiceLabel(order);
       finishKitchenCart();
       await refreshKitchenOrders();
@@ -569,6 +576,36 @@ const SalesPage = () => {
     } catch (err) {
       setError(err.response?.data || 'Failed to delete order');
       addTimeout(() => setError(null), 4000);
+    }
+  };
+
+  const handleClearKitchenOrdersSection = async () => {
+    const toClear = clearOrdersSection === 'EAT_IN'
+      ? [...eatInOrders]
+      : clearOrdersSection === 'TAKEAWAY'
+        ? [...takeawayOrders]
+        : [];
+    if (toClear.length === 0) {
+      setClearOrdersSection(null);
+      return;
+    }
+    const label = clearOrdersSection === 'EAT_IN' ? 'eat in' : 'takeaway';
+    try {
+      setLoading(true);
+      await Promise.all(toClear.map((order) => kitchenOrdersAPI.delete(order.id)));
+      const clearedIds = new Set(toClear.map((order) => order.id));
+      setOpenOrders((current) => current.filter((order) => !clearedIds.has(order.id)));
+      setClearOrdersSection(null);
+      setKitchenOrderToDelete(null);
+      setSuccess(`Cleared ${toClear.length} ${label} order${toClear.length === 1 ? '' : 's'}`);
+      addTimeout(() => setSuccess(null), 3000);
+      await refreshKitchenOrders();
+    } catch (err) {
+      setError(apiErrorMessage(err, `Failed to clear ${label} orders`));
+      addTimeout(() => setError(null), 4000);
+      await refreshKitchenOrders();
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -1939,7 +1976,12 @@ const SalesPage = () => {
           letter-spacing: 0.5px;
           padding-bottom: 0.5rem;
           border-bottom: 1px solid #333333;
-          margin: 0;
+          margin: 0 0 0.25rem;
+        }
+        .orders-column-title h5 {
+          font-size: inherit;
+          font-weight: inherit;
+          letter-spacing: inherit;
         }
         .orders-column-empty {
           color: #777777;
@@ -2820,7 +2862,19 @@ const SalesPage = () => {
         <Modal.Body style={{ backgroundColor: '#1a1a1a', color: '#ffffff' }}>
           <div className="orders-split">
             <div className="orders-column">
-              <h5 className="orders-column-title">Eat In ({eatInOrders.length})</h5>
+              <div className="d-flex align-items-center justify-content-between gap-2 orders-column-title">
+                <h5 className="mb-0">Eat In ({eatInOrders.length})</h5>
+                <Button
+                  size="sm"
+                  className="btn-3d"
+                  disabled={eatInOrders.length === 0 || loading}
+                  onClick={() => setClearOrdersSection('EAT_IN')}
+                  style={{ backgroundColor: '#2a2a2a', color: '#cccccc', border: '1px solid #555555', flexShrink: 0 }}
+                >
+                  <i className="bi bi-trash me-1"></i>
+                  Clear
+                </Button>
+              </div>
               {eatInOrders.length === 0 ? (
                 <p className="orders-column-empty">No eat in orders</p>
               ) : (
@@ -2828,7 +2882,19 @@ const SalesPage = () => {
               )}
             </div>
             <div className="orders-column">
-              <h5 className="orders-column-title">Takeaway ({takeawayOrders.length})</h5>
+              <div className="d-flex align-items-center justify-content-between gap-2 orders-column-title">
+                <h5 className="mb-0">Takeaway ({takeawayOrders.length})</h5>
+                <Button
+                  size="sm"
+                  className="btn-3d"
+                  disabled={takeawayOrders.length === 0 || loading}
+                  onClick={() => setClearOrdersSection('TAKEAWAY')}
+                  style={{ backgroundColor: '#2a2a2a', color: '#cccccc', border: '1px solid #555555', flexShrink: 0 }}
+                >
+                  <i className="bi bi-trash me-1"></i>
+                  Clear
+                </Button>
+              </div>
               {takeawayOrders.length === 0 ? (
                 <p className="orders-column-empty">No takeaway orders</p>
               ) : (
@@ -2852,6 +2918,35 @@ const SalesPage = () => {
           </Button>
           <Button className="btn-3d" onClick={() => handleDeleteKitchenOrder(kitchenOrderToDelete)} style={{ backgroundColor: '#3a3a3a', color: '#ffffff' }}>
             Delete
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      <Modal show={!!clearOrdersSection} onHide={() => setClearOrdersSection(null)} centered>
+        <Modal.Header closeButton style={{ backgroundColor: '#1a1a1a', borderBottom: '1px solid #333', color: '#ffffff' }}>
+          <Modal.Title>
+            Clear {clearOrdersSection === 'EAT_IN' ? 'eat in' : 'takeaway'} orders
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body style={{ backgroundColor: '#1a1a1a', color: '#ffffff' }}>
+          {(() => {
+            const count = clearOrdersSection === 'EAT_IN' ? eatInOrders.length : takeawayOrders.length;
+            const label = clearOrdersSection === 'EAT_IN' ? 'eat in' : 'takeaway';
+            return `Delete all ${count} ${label} order${count === 1 ? '' : 's'}? This cannot be undone.`;
+          })()}
+        </Modal.Body>
+        <Modal.Footer style={{ backgroundColor: '#1a1a1a', borderTop: '1px solid #333' }}>
+          <Button className="btn-3d" onClick={() => setClearOrdersSection(null)} style={{ backgroundColor: '#3a3a3a', color: '#ffffff' }}>
+            Cancel
+          </Button>
+          <Button
+            className="btn-3d"
+            disabled={loading || (clearOrdersSection === 'EAT_IN' ? eatInOrders.length === 0 : takeawayOrders.length === 0)}
+            onClick={handleClearKitchenOrdersSection}
+            style={{ backgroundColor: '#7f1d1d', color: '#ffffff', border: '1px solid #ef5350' }}
+          >
+            {loading ? <Spinner animation="border" size="sm" className="me-2" /> : null}
+            Clear
           </Button>
         </Modal.Footer>
       </Modal>

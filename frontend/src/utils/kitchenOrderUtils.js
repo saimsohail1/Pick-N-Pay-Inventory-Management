@@ -31,3 +31,12 @@ export const orderCardLabel = (order) => {
   }
   return 'TAKEAWAY';
 };
+
+/** Compact clock time for order cards, e.g. "14:32". */
+export const formatOrderTime = (order) => {
+  const raw = order?.createdAt || order?.saleDate;
+  if (!raw) return '';
+  const when = new Date(raw);
+  if (Number.isNaN(when.getTime())) return '';
+  return when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+};

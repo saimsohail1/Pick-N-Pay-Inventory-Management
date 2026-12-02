@@ -5,6 +5,7 @@ import {
   partitionOpenOrders,
   orderServiceLabel,
   orderCardLabel,
+  formatOrderTime,
 } from './kitchenOrderUtils';
 
 describe('kitchenOrderUtils', () => {
@@ -56,5 +57,10 @@ describe('kitchenOrderUtils', () => {
     const order = { id: 6, orderType: 'EAT_IN', tableNumber: 4 };
     expect(orderCardLabel(order)).toBe('TABLE 4');
     expect(orderServiceLabel(order)).toBe('Table 4');
+  });
+
+  test('formatOrderTime shows compact clock time', () => {
+    expect(formatOrderTime({ createdAt: '2026-12-02T14:32:05' })).toMatch(/14:32/);
+    expect(formatOrderTime({})).toBe('');
   });
 });

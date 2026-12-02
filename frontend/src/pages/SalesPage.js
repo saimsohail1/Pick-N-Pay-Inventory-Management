@@ -18,12 +18,15 @@ import { useForm, Controller } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import { itemsAPI, salesAPI, categoriesAPI, companySettingsAPI, kitchenOrdersAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
-import BarcodeScanner from '../components/BarcodeScanner';
 import FullscreenIndicator from '../components/FullscreenIndicator';
-import SimpleBarcodeScanner from '../components/SimpleBarcodeScanner';
 import EditItemDialog from '../components/EditItemDialog';
 import JsBarcode from 'jsbarcode';
 import { directPrint, printStaffTicket, printUnpaidBill, printReceiptRaw } from '../utils/printUtils';
+import {
+  orderCardLabel,
+  orderServiceLabel,
+  partitionOpenOrders,
+} from '../utils/kitchenOrderUtils';
 
 const SalesPage = () => {
   const [cart, setCart] = useState([]);
@@ -81,8 +84,6 @@ const SalesPage = () => {
   const [itemSearch, setItemSearch] = useState('');
   const [openOrders, setOpenOrders] = useState([]);
   const [ordersDialogOpen, setOrdersDialogOpen] = useState(false);
-  const [ordersTab, setOrdersTab] = useState('EAT_IN');
-  const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [kitchenOrderToDelete, setKitchenOrderToDelete] = useState(null);
   const [editingKitchenOrder, setEditingKitchenOrder] = useState(null);
   const [payingKitchenOrder, setPayingKitchenOrder] = useState(null);
@@ -372,24 +373,57 @@ const SalesPage = () => {
     setSelectedCartItem(null);
     setItemSearch('');
     setEditingKitchenOrder(null);
-    setTablePickerOpen(false);
   };
 
-  const isEatInOrder = (order) => order?.orderType === 'EAT_IN';
-  const eatInOrders = openOrders.filter(isEatInOrder);
-  const takeawayOrders = openOrders.filter((order) => !isEatInOrder(order));
-  const occupiedTables = new Set(
-    eatInOrders.map((order) => order.tableNumber).filter((table) => table >= 1 && table <= 9)
+  const { eatInOrders, takeawayOrders } = partitionOpenOrders(openOrders);
+  const openOrdersDialog = () => {
+    setOrdersDialogOpen(true);
+    refreshKitchenOrders();
+  };
+
+  const renderKitchenOrderCard = (order) => (
+    <div key={order.id} className="p-3 orders-card" style={{ backgroundColor: '#2a2a2a', borderRadius: '8px', border: '1px solid #333' }}>
+      <div className="d-flex justify-content-between align-items-center">
+        <span className="fw-bold" style={{ fontSize: '1.6rem' }}>#{order.displayOrderNo}</span>
+        <span className="fw-bold" style={{ fontSize: '1.1rem', letterSpacing: '1px' }}>
+          {orderCardLabel(order)}
+        </span>
+        <span>€{parseFloat(order.totalAmount).toFixed(2)}</span>
+      </div>
+      <div className="mt-2">
+        {(order.items || []).map((item) => (
+          <div key={item.id} className="d-flex justify-content-between small py-1">
+            <span>{item.quantity}x {item.itemName}</span>
+            <span>€{parseFloat(item.totalPrice).toFixed(2)}</span>
+          </div>
+        ))}
+      </div>
+      <div className="d-flex flex-column gap-1 mt-2">
+        <Button
+          size="lg"
+          className="btn-3d fw-bold"
+          onClick={() => handlePayOrder(order)}
+          style={{ backgroundColor: '#1b5e20', color: '#ffffff', border: '1px solid #4caf50', minHeight: '48px', fontSize: '1.1rem' }}
+        >
+          <i className="bi bi-credit-card me-2"></i>
+          Pay
+        </Button>
+        <div className="d-flex gap-2">
+          <Button size="sm" className="flex-fill btn-3d" onClick={() => handleEditOrder(order)} style={{ backgroundColor: '#2a2a2a', color: '#cccccc', border: '1px solid #555555' }}>
+            Edit
+          </Button>
+          <Button size="sm" className="flex-fill btn-3d" onClick={() => handlePrintBill(order)} style={{ backgroundColor: '#2a2a2a', color: '#cccccc', border: '1px solid #555555' }}>
+            Bill
+          </Button>
+          <Button size="sm" className="flex-fill btn-3d" onClick={() => setKitchenOrderToDelete(order)} style={{ backgroundColor: '#2a2a2a', color: '#cccccc', border: '1px solid #555555' }}>
+            Delete
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 
-  const orderServiceLabel = (order) => {
-    if (isEatInOrder(order) && order.tableNumber) {
-      return `Table ${order.tableNumber}`;
-    }
-    return 'Takeaway';
-  };
-
-  const handleSendToKitchen = async (orderType, tableNumber) => {
+  const handleSendToKitchen = async (orderType) => {
     if (sendInProgressRef.current) {
       return;
     }
@@ -408,13 +442,12 @@ const SalesPage = () => {
       };
       if (!editingKitchenOrder) {
         payload.orderType = orderType;
-        payload.tableNumber = orderType === 'EAT_IN' ? tableNumber : null;
+        payload.tableNumber = null;
       }
       const response = editingKitchenOrder
         ? await kitchenOrdersAPI.update(editingKitchenOrder.id, payload)
         : await kitchenOrdersAPI.create(payload);
       const order = response.data;
-      setTablePickerOpen(false);
       if (window.electron && window.electron.ipcRenderer) {
         try {
           await printStaffTicket(order);
@@ -443,24 +476,8 @@ const SalesPage = () => {
     }
   };
 
-  const handleEatInClick = async () => {
-    const items = cartAsKitchenItems();
-    if (cart.length === 0 || items.length === 0) {
-      setError('Add items before sending to kitchen.');
-      addTimeout(() => setError(null), 3000);
-      return;
-    }
-    await refreshKitchenOrders();
-    setTablePickerOpen(true);
-  };
-
-  const handleTablePicked = (tableNumber) => {
-    if (occupiedTables.has(tableNumber)) {
-      setError(`Table ${tableNumber} is already taken`);
-      addTimeout(() => setError(null), 3000);
-      return;
-    }
-    handleSendToKitchen('EAT_IN', tableNumber);
+  const handleEatInClick = () => {
+    handleSendToKitchen('EAT_IN');
   };
 
   const toKitchenCartLine = (item) => ({
@@ -555,15 +572,19 @@ const SalesPage = () => {
     }
   };
 
-  const afterKitchenPaid = async (sale) => {
+  const afterKitchenPaid = async (sale, change = 0) => {
     setLastSale(sale);
     if (payingKitchenOrder?.id) {
       removeOpenOrder(payingKitchenOrder.id);
     }
     setPayingKitchenOrder(null);
     await refreshKitchenOrders();
-    setSuccess(`Order ${sale.displayOrderNo} paid`);
-    addTimeout(() => setSuccess(null), 3000);
+    setSuccess(
+      change > 0
+        ? `Order ${sale.displayOrderNo} paid · Change €${change.toFixed(2)}`
+        : `Order ${sale.displayOrderNo} paid`
+    );
+    addTimeout(() => setSuccess(null), change > 0 ? 5000 : 3000);
   };
   
   const afterSaleSaved = async (sale, successMessage) => {
@@ -910,29 +931,8 @@ const SalesPage = () => {
               }
               
               if (selectedPaymentMethod === 'CASH') {
-                // For cash payment, show confirmation dialog with change calculation
-                const change = calculateChange();
-                setChangeDue(change);
-                
-                // Only show dialog if there's change due
-                if (change > 0) {
-                  setCashConfirmDialogOpen(true);
-                  
-                  // Clear any existing timeout
-                  if (cashPaymentTimeoutRef.current) {
-                    clearTimeout(cashPaymentTimeoutRef.current);
-                  }
-                  
-                  // Auto-close after 5 seconds
-                  cashPaymentTimeoutRef.current = setTimeout(() => {
-                    cashPaymentTimeoutRef.current = null;
-                    setCashConfirmDialogOpen(false);
-                    processCashPayment();
-                  }, 5000);
-                } else {
-                  // No change due, proceed directly
-                  processCashPayment();
-                }
+                setChangeDue(calculateChange());
+                processCashPayment();
               } else if (selectedPaymentMethod === 'SPLIT') {
                 setSplitPaymentDialogOpen(true);
               } else {
@@ -971,12 +971,14 @@ const SalesPage = () => {
     setCheckoutDialogOpen(false);
 
     try {
+      const change = calculateChange();
+
       if (payingKitchenOrder) {
         const response = await kitchenOrdersAPI.pay(payingKitchenOrder.id, {
           paymentMethod: 'CASH',
           userId: user?.id || null
         });
-        await afterKitchenPaid(response.data);
+        await afterKitchenPaid(response.data, change);
         setCashAmount('');
         setSelectedNotes({});
         return;
@@ -999,11 +1001,14 @@ const SalesPage = () => {
         saleItems: saleItems,
         userId: user?.id || null,
         cashAmount: parseFloat(cashAmount || 0),
-        changeDue: parseFloat(cashAmount || 0) > 0 ? calculateChange() : 0
+        changeDue: parseFloat(cashAmount || 0) > 0 ? change : 0
       };
 
       const response = await salesAPI.create(saleData);
-      await afterSaleSaved(response.data, 'Cash payment completed');
+      await afterSaleSaved(
+        response.data,
+        change > 0 ? `Cash payment completed · Change €${change.toFixed(2)}` : 'Cash payment completed'
+      );
       
       setCart([]);
       setCashAmount('');
@@ -1910,31 +1915,38 @@ const SalesPage = () => {
           max-height: calc(88vh - 64px);
           overflow-y: auto;
         }
-        .orders-tab {
-          border: 2px solid #555555 !important;
-          background-color: #2a2a2a !important;
-          color: #bbbbbb !important;
-          box-shadow: none !important;
-        }
-        .orders-tab:hover,
-        .orders-tab:focus,
-        .orders-tab:active {
-          background-color: #2a2a2a !important;
-          color: #ffffff !important;
-          border-color: #888888 !important;
-        }
-        .orders-tab.is-active,
-        .orders-tab.is-active:hover,
-        .orders-tab.is-active:focus,
-        .orders-tab.is-active:active {
-          background-color: #ffffff !important;
-          color: #111111 !important;
-          border-color: #ffffff !important;
-        }
-        .orders-grid {
+        .orders-split {
           display: grid;
           grid-template-columns: 1fr 1fr;
+          gap: 1rem;
+          min-height: 60vh;
+          align-items: start;
+        }
+        .orders-column {
+          display: flex;
+          flex-direction: column;
           gap: 0.75rem;
+          min-width: 0;
+          padding: 0.75rem;
+          border-radius: 8px;
+          border: 1px solid #333333;
+          background-color: #151515;
+          min-height: 60vh;
+        }
+        .orders-column-title {
+          font-size: 1.15rem;
+          font-weight: 700;
+          letter-spacing: 0.5px;
+          padding-bottom: 0.5rem;
+          border-bottom: 1px solid #333333;
+          margin: 0;
+        }
+        .orders-column-empty {
+          color: #777777;
+          margin: 1rem 0 0;
+        }
+        .orders-card {
+          width: 100%;
         }
         .orders-dialog .modal-header {
           display: flex;
@@ -2143,22 +2155,9 @@ const SalesPage = () => {
                   className="scrollable-categories"
                 >
                   <div className="d-grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
-                    {/* Manual Sales Button */}
-                    <Button 
-                      size="lg"
-                      className="fw-bold category-btn btn-3d"
-                      onClick={() => setCurrentView('manualSale')}
-                      style={{ 
-                        padding: '1rem', 
-                        fontSize: '1.1rem', 
-                        minHeight: '60px',
-                        backgroundColor: '#1a1a1a',
-                        color: '#ffffff'
-                      }}
-                    >
-                      Manual Sales
-                    </Button>
-                    {categories.map((category) => (
+                    {categories
+                      .filter((category) => category.name !== 'Quick Sale')
+                      .map((category) => (
                       <Button 
                         key={category.id} 
                         size="lg"
@@ -2168,7 +2167,7 @@ const SalesPage = () => {
                           padding: '1rem', 
                           fontSize: '1.1rem', 
                           minHeight: '60px',
-                          backgroundColor: category.name === 'Quick Sale' ? '#1a1a1a' : '#3a3a3a',
+                          backgroundColor: '#3a3a3a',
                           color: '#ffffff'
                         }}
                       >
@@ -2639,56 +2638,6 @@ const SalesPage = () => {
                 </div>
             </div>
 
-            {/* Action Buttons Row */}
-            <div className="bg-dark" style={{ padding: '0.4rem', border: '1px solid #333333', borderRadius: '8px', marginTop: '0.5rem', backgroundColor: '#2a2a2a', color: '#ffffff', flex: '0 0 auto' }}>
-              <div className="d-flex gap-2 justify-content-between">
-              <div className="d-flex gap-2">
-                  <Button 
-                    size="lg" 
-                    className="btn-3d"
-                    onClick={() => navigate('/inventory')}
-                    style={{ fontSize: '1rem', padding: '0.5rem 1rem', minHeight: '40px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
-                  >
-                    <i className="bi bi-eye me-2"></i>
-                  STOCK
-                </Button>
-                  <Button 
-                    size="lg" 
-                    className="btn-3d" 
-                    onClick={() => {
-                    setCart([]);
-                    setAppliedDiscount(null);
-                    setCustomDiscountAmount('');
-                    setSelectedCartItem(null);
-                    setItemSearch('');
-                    setTimeout(() => {
-                      if (itemSearchRef.current) {
-                        itemSearchRef.current.focus();
-                      }
-                    }, 100);
-                    }} 
-                    style={{ fontSize: '1rem', padding: '0.5rem 1rem', minHeight: '40px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
-                  >
-                    <i className="bi bi-cart-x me-2"></i>
-                  CLEAR CART
-                </Button>
-                {lastSale && (
-                  <Button 
-                    size="lg" 
-                    className="btn-3d"
-                    onClick={handlePrintLastSale}
-                    title="Print receipt for the last paid sale"
-                      style={{ fontSize: '1rem', padding: '0.5rem 1rem', minHeight: '40px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
-                  >
-                    <i className="bi bi-printer me-2"></i>
-                    PRINT LAST SALE
-                  </Button>
-                )}
-                </div>
-              </div>
-            </div>
-
-
             {/* Sales Summary */}
             <div className="bg-dark text-white" style={{ padding: '0.5rem', borderRadius: '8px', marginTop: '0.5rem', backgroundColor: '#2a2a2a', border: '1px solid #333333', flex: '0 0 auto' }}>
               <div className="d-flex justify-content-between align-items-center">
@@ -2715,7 +2664,7 @@ const SalesPage = () => {
                   <Button
                     size="lg"
                     className="fw-bold btn-3d"
-                    style={{ padding: '0.75rem', fontSize: '1rem', minHeight: '50px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
+                    style={{ padding: '0.9rem', fontSize: '1.15rem', minHeight: '56px', backgroundColor: '#1b5e20', color: '#ffffff', border: '1px solid #4caf50' }}
                     onClick={() => handleSendToKitchen()}
                     disabled={loading}
                   >
@@ -2725,7 +2674,7 @@ const SalesPage = () => {
                   <Button
                     size="lg"
                     className="fw-bold btn-3d"
-                    style={{ padding: '0.75rem', fontSize: '1rem', minHeight: '50px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
+                    style={{ padding: '0.75rem', fontSize: '1rem', minHeight: '48px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
                     onClick={handleCancelEditOrder}
                     disabled={loading}
                   >
@@ -2737,7 +2686,7 @@ const SalesPage = () => {
                   <Button
                     size="lg"
                     className="fw-bold btn-3d flex-fill"
-                    style={{ padding: '0.75rem', fontSize: '1rem', minHeight: '50px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
+                    style={{ padding: '0.9rem', fontSize: '1.15rem', minHeight: '56px', backgroundColor: '#1565c0', color: '#ffffff', border: '1px solid #42a5f5' }}
                     onClick={handleEatInClick}
                     disabled={loading}
                   >
@@ -2747,7 +2696,7 @@ const SalesPage = () => {
                   <Button
                     size="lg"
                     className="fw-bold btn-3d flex-fill"
-                    style={{ padding: '0.75rem', fontSize: '1rem', minHeight: '50px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
+                    style={{ padding: '0.9rem', fontSize: '1.15rem', minHeight: '56px', backgroundColor: '#00695c', color: '#ffffff', border: '1px solid #4db6ac' }}
                     onClick={() => handleSendToKitchen('TAKEAWAY')}
                     disabled={loading}
                   >
@@ -2760,87 +2709,100 @@ const SalesPage = () => {
               <Button 
                 size="lg" 
                 className="fw-bold btn-3d" 
-                style={{ padding: '0.75rem', fontSize: '1rem', minHeight: '50px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
-                onClick={() => {
-                  setOrdersDialogOpen(true);
-                  refreshKitchenOrders();
-                }}
+                style={{ padding: '0.9rem', fontSize: '1.15rem', minHeight: '56px', backgroundColor: '#e65100', color: '#ffffff', border: '1px solid #ffb74d' }}
+                onClick={openOrdersDialog}
               >
                 <i className="bi bi-receipt me-2"></i>
                 ORDERS
                 {openOrders.length > 0 && (
-                  <Badge className="ms-2" style={{ fontSize: '0.8rem', backgroundColor: '#2a2a2a', color: '#ffffff' }}>
+                  <Badge className="ms-2" style={{ fontSize: '0.85rem', backgroundColor: '#ffffff', color: '#e65100' }}>
                     {eatInOrders.length} in · {takeawayOrders.length} out
                   </Badge>
                 )}
               </Button>
-              
-                    <Button 
-                      size="lg" 
-                      className="fw-bold btn-3d" 
-                style={{ padding: '0.75rem', fontSize: '1rem', minHeight: '50px', backgroundColor: '#3a3a3a', color: '#ffffff' }}
-                      onClick={async () => {
-                        try {
-                          setLoading(true);
-                          setError(null);
-                          setSuccess(null);
-                          
-                          if (!window.electron) {
-                            const errorMsg = 'Electron IPC not available. window.electron is undefined. Are you running in Electron?';
-                            setError(errorMsg);
-                            addTimeout(() => setError(null), 8000);
-                            console.error('❌', errorMsg);
-                            setLoading(false);
-                            return;
-                          }
-                          
-                          if (!window.electron.ipcRenderer) {
-                            const errorMsg = 'Electron IPC renderer not available. window.electron.ipcRenderer is undefined.';
-                            setError(errorMsg);
-                            addTimeout(() => setError(null), 8000);
-                            console.error('❌', errorMsg);
-                            setLoading(false);
-                            return;
-                          }
-                          
-                          try {
-                            const result = await window.electron.ipcRenderer.invoke('open-till', {
-                              companyName: companyName,
-                              companyAddress: companyAddress
-                            });
-                            
-                            if (result && result.success) {
-                              const successMsg = `Cash drawer opened successfully! ${result.printer ? `(Printer: ${result.printer})` : ''}`;
-                              setSuccess(successMsg);
-                              addTimeout(() => setSuccess(null), 3000);
-                              console.log('✅', successMsg);
-                            } else {
-                              const errorMsg = result?.message || result?.error || 'Failed to open cash drawer. Please check printer connection and drawer cable.';
-                              setError(errorMsg);
-                              addTimeout(() => setError(null), 8000);
-                              console.error('❌ Open Till failed:', result);
-                            }
-                          } catch (invokeError) {
-                            console.error('❌ IPC invoke error:', invokeError);
-                            const errorMsg = `IPC invoke failed: ${invokeError.message || invokeError.toString()}`;
-                            setError(errorMsg);
-                            addTimeout(() => setError(null), 8000);
-                          }
-                        } catch (err) {
-                          console.error('❌ Unexpected error opening cash drawer:', err);
-                          const errorMsg = `Failed to open cash drawer: ${err.message || err.toString() || 'Unknown error. Please check the printer connection and console logs.'}`;
-                          setError(errorMsg);
-                          addTimeout(() => setError(null), 8000);
-                        } finally {
-                          setLoading(false);
-                        }
-                      }}
-                      disabled={loading}
-                      title="Open cash drawer (ESC/POS command sent directly to printer port)"
-                    >
-                      <i className="bi bi-cash-stack me-2"></i>
-                OPEN TILL
-                    </Button>
+
+              {/* Secondary tools — smaller, less competing with send/pay */}
+              <div className="d-flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  className="btn-3d"
+                  onClick={() => {
+                    setCart([]);
+                    setAppliedDiscount(null);
+                    setCustomDiscountAmount('');
+                    setSelectedCartItem(null);
+                    setItemSearch('');
+                    setTimeout(() => {
+                      if (itemSearchRef.current) {
+                        itemSearchRef.current.focus();
+                      }
+                    }, 100);
+                  }}
+                  style={{ fontSize: '0.85rem', padding: '0.35rem 0.75rem', backgroundColor: '#2a2a2a', color: '#cccccc', border: '1px solid #555555' }}
+                >
+                  <i className="bi bi-cart-x me-1"></i>
+                  Clear cart
+                </Button>
+                {lastSale && (
+                  <Button
+                    size="sm"
+                    className="btn-3d"
+                    onClick={handlePrintLastSale}
+                    title="Print receipt for the last paid sale"
+                    style={{ fontSize: '0.85rem', padding: '0.35rem 0.75rem', backgroundColor: '#2a2a2a', color: '#cccccc', border: '1px solid #555555' }}
+                  >
+                    <i className="bi bi-printer me-1"></i>
+                    Print last
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  className="btn-3d"
+                  onClick={() => navigate('/inventory')}
+                  style={{ fontSize: '0.85rem', padding: '0.35rem 0.75rem', backgroundColor: '#2a2a2a', color: '#cccccc', border: '1px solid #555555' }}
+                >
+                  <i className="bi bi-eye me-1"></i>
+                  Stock
+                </Button>
+                <Button
+                  size="sm"
+                  className="btn-3d"
+                  disabled={loading}
+                  title="Open cash drawer"
+                  onClick={async () => {
+                    try {
+                      setLoading(true);
+                      setError(null);
+                      setSuccess(null);
+                      if (!window.electron?.ipcRenderer) {
+                        setError('Cash drawer only available in Electron app.');
+                        addTimeout(() => setError(null), 5000);
+                        return;
+                      }
+                      const result = await window.electron.ipcRenderer.invoke('open-till', {
+                        companyName,
+                        companyAddress
+                      });
+                      if (result && result.success) {
+                        setSuccess('Cash drawer opened');
+                        addTimeout(() => setSuccess(null), 2500);
+                      } else {
+                        setError(result?.message || result?.error || 'Failed to open cash drawer.');
+                        addTimeout(() => setError(null), 6000);
+                      }
+                    } catch (err) {
+                      setError(`Failed to open cash drawer: ${err.message || err.toString()}`);
+                      addTimeout(() => setError(null), 6000);
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                  style={{ fontSize: '0.85rem', padding: '0.35rem 0.75rem', backgroundColor: '#2a2a2a', color: '#cccccc', border: '1px solid #555555' }}
+                >
+                  <i className="bi bi-cash-stack me-1"></i>
+                  Open till
+                </Button>
+              </div>
         </div>
 
                 </>
@@ -2850,211 +2812,30 @@ const SalesPage = () => {
       </div>
 
       {/* Modals */}
-      {/* Add Item Dialog */}
-      <Modal show={addItemDialogOpen} onHide={() => setAddItemDialogOpen(false)} centered>
-        <Modal.Header closeButton style={{ backgroundColor: '#1a1a1a', borderBottom: '1px solid #2a2a2a', color: '#ffffff' }}>
-          <Modal.Title style={{ color: '#ffffff' }}>
-            <i className="bi bi-plus-circle me-2" style={{ color: '#ffffff' }}></i>
-            Add Item to Cart
-          </Modal.Title>
-        </Modal.Header>
-        <Form onSubmit={handleSubmit(handleAddItemToCart)}>
-          <Modal.Body>
-            <Form.Group className="mb-3">
-              <Form.Label>Item</Form.Label>
-              <Controller
-                name="itemId"
-                control={control}
-                rules={{ required: 'Please select an item' }}
-                render={({ field }) => (
-                  <Form.Select {...field} isInvalid={!!errors.itemId}>
-                    <option value="">Select an item</option>
-                    {items.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name} (€{item.price.toFixed(2)})
-                      </option>
-                    ))}
-                  </Form.Select>
-                )}
-              />
-              <Form.Control.Feedback type="invalid">
-                {errors.itemId && errors.itemId.message}
-              </Form.Control.Feedback>
-            </Form.Group>
-
-            <Form.Group className="mb-3">
-              <Form.Label>Quantity</Form.Label>
-              <Controller
-                name="quantity"
-                control={control}
-                rules={{
-                  required: 'Quantity is required',
-                  min: { value: 1, message: 'Quantity must be at least 1' },
-                  validate: (value) =>
-                    parseInt(value) <=
-                    (items.find((item) => item.id === parseInt(selectedItemId))?.stockQuantity || 0) ||
-                    'Not enough stock available',
-                }}
-                render={({ field }) => (
-                  <Form.Control
-                    type="number"
-                    placeholder="Enter quantity"
-                    {...field}
-                    isInvalid={!!errors.quantity}
-                  />
-                )}
-              />
-              <Form.Control.Feedback type="invalid">
-                {errors.quantity && errors.quantity.message}
-              </Form.Control.Feedback>
-            </Form.Group>
-
-            <Form.Group className="mb-3">
-              <Form.Label>Price</Form.Label>
-              <Controller
-                name="unitPrice"
-                control={control}
-                rules={{
-                  required: 'Unit price is required',
-                  min: { value: 0.01, message: 'Unit price must be greater than 0' },
-                }}
-                render={({ field }) => (
-                  <Form.Control
-                    type="number"
-                    step="0.01"
-                    placeholder="Enter unit price"
-                    {...field}
-                    isInvalid={!!errors.unitPrice}
-                  />
-                )}
-              />
-              <Form.Control.Feedback type="invalid">
-                {errors.unitPrice && errors.unitPrice.message}
-              </Form.Control.Feedback>
-            </Form.Group>
-          </Modal.Body>
-          <Modal.Footer>
-            <Button onClick={() => setAddItemDialogOpen(false)} style={{ backgroundColor: '#3a3a3a', border: '1px solid #ffffff', color: '#ffffff' }}>
-              Cancel
-            </Button>
-            <Button style={{ backgroundColor: '#2a2a2a', border: '1px solid #333333', color: '#ffffff' }} type="submit" disabled={loading}>
-              {loading ? <Spinner animation="border" size="sm" className="me-2" /> : <i className="bi bi-plus-circle me-2"></i>}
-              Add to Cart
-            </Button>
-          </Modal.Footer>
-        </Form>
-      </Modal>
-
-      <BarcodeScanner
-        open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        onBarcodeScanned={processBarcode}
-      />
-
-      <SimpleBarcodeScanner
-        open={simpleScannerOpen}
-        onClose={() => setSimpleScannerOpen(false)}
-        onBarcodeScanned={processBarcode}
-      />
-
-      <Modal show={tablePickerOpen} onHide={() => setTablePickerOpen(false)} centered>
-        <Modal.Header closeButton style={{ backgroundColor: '#1a1a1a', borderBottom: '1px solid #333', color: '#ffffff' }}>
-          <Modal.Title>Pick a table</Modal.Title>
-        </Modal.Header>
-        <Modal.Body style={{ backgroundColor: '#1a1a1a', color: '#ffffff' }}>
-          <div className="d-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.75rem' }}>
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((table) => {
-              const taken = occupiedTables.has(table);
-              return (
-                <Button
-                  key={table}
-                  className="fw-bold btn-3d"
-                  disabled={taken || loading}
-                  onClick={() => handleTablePicked(table)}
-                  style={{
-                    minHeight: '72px',
-                    fontSize: '1.6rem',
-                    backgroundColor: taken ? '#222222' : '#3a3a3a',
-                    color: taken ? '#777777' : '#ffffff',
-                    opacity: taken ? 0.55 : 1
-                  }}
-                >
-                  {taken ? `T${table} taken` : table}
-                </Button>
-              );
-            })}
-          </div>
-        </Modal.Body>
-      </Modal>
 
       <Modal show={ordersDialogOpen} onHide={() => setOrdersDialogOpen(false)} centered size="xl" dialogClassName="orders-dialog">
         <Modal.Header closeButton closeVariant="white" style={{ backgroundColor: '#1a1a1a', borderBottom: '1px solid #333', color: '#ffffff' }}>
           <Modal.Title>Orders</Modal.Title>
         </Modal.Header>
         <Modal.Body style={{ backgroundColor: '#1a1a1a', color: '#ffffff' }}>
-          <div className="d-flex gap-2 mb-3">
-            <Button
-              className={`flex-fill fw-bold orders-tab${ordersTab === 'EAT_IN' ? ' is-active' : ''}`}
-              onClick={() => setOrdersTab('EAT_IN')}
-            >
-              Eat In ({eatInOrders.length})
-            </Button>
-            <Button
-              className={`flex-fill fw-bold orders-tab${ordersTab === 'TAKEAWAY' ? ' is-active' : ''}`}
-              onClick={() => setOrdersTab('TAKEAWAY')}
-            >
-              Takeaway ({takeawayOrders.length})
-            </Button>
+          <div className="orders-split">
+            <div className="orders-column">
+              <h5 className="orders-column-title">Eat In ({eatInOrders.length})</h5>
+              {eatInOrders.length === 0 ? (
+                <p className="orders-column-empty">No eat in orders</p>
+              ) : (
+                eatInOrders.map(renderKitchenOrderCard)
+              )}
+            </div>
+            <div className="orders-column">
+              <h5 className="orders-column-title">Takeaway ({takeawayOrders.length})</h5>
+              {takeawayOrders.length === 0 ? (
+                <p className="orders-column-empty">No takeaway orders</p>
+              ) : (
+                takeawayOrders.map(renderKitchenOrderCard)
+              )}
+            </div>
           </div>
-          {(() => {
-            const tabOrders = ordersTab === 'EAT_IN' ? eatInOrders : takeawayOrders;
-            if (tabOrders.length === 0) {
-              return (
-                <p className="mb-0" style={{ color: '#777777' }}>
-                  {ordersTab === 'EAT_IN' ? 'No eat in orders' : 'No takeaway orders'}
-                </p>
-              );
-            }
-            return (
-              <div className="orders-grid">
-              {tabOrders.map((order) => (
-              <div key={order.id} className="p-3" style={{ backgroundColor: '#2a2a2a', borderRadius: '8px', border: '1px solid #333' }}>
-                <div className="d-flex justify-content-between align-items-center">
-                  <span className="fw-bold" style={{ fontSize: '1.6rem' }}>#{order.displayOrderNo}</span>
-                  {isEatInOrder(order) && order.tableNumber ? (
-                    <span className="fw-bold" style={{ fontSize: '1.6rem' }}>TABLE {order.tableNumber}</span>
-                  ) : (
-                    <span className="fw-bold" style={{ fontSize: '1.1rem', letterSpacing: '1px' }}>TAKEAWAY</span>
-                  )}
-                  <span>€{parseFloat(order.totalAmount).toFixed(2)}</span>
-                </div>
-                <div className="mt-2">
-                  {(order.items || []).map((item) => (
-                    <div key={item.id} className="d-flex justify-content-between small py-1">
-                      <span>{item.quantity}x {item.itemName}</span>
-                      <span>€{parseFloat(item.totalPrice).toFixed(2)}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="d-flex gap-2 mt-2">
-                  <Button className="flex-fill btn-3d" onClick={() => handleEditOrder(order)} style={{ backgroundColor: '#3a3a3a', color: '#ffffff' }}>
-                    Edit
-                  </Button>
-                  <Button className="flex-fill btn-3d" onClick={() => handlePrintBill(order)} style={{ backgroundColor: '#3a3a3a', color: '#ffffff' }}>
-                    Bill
-                  </Button>
-                  <Button className="flex-fill btn-3d" onClick={() => handlePayOrder(order)} style={{ backgroundColor: '#3a3a3a', color: '#ffffff' }}>
-                    Pay
-                  </Button>
-                  <Button className="flex-fill btn-3d" onClick={() => setKitchenOrderToDelete(order)} style={{ backgroundColor: '#3a3a3a', color: '#ffffff' }}>
-                    Delete
-                  </Button>
-                </div>
-              </div>
-              ))}
-              </div>
-            );
-          })()}
         </Modal.Body>
       </Modal>
 
@@ -3507,39 +3288,6 @@ const SalesPage = () => {
         </Modal.Footer>
       </Modal>
 
-      {/* Cash Payment Confirmation Dialog */}
-      <Modal show={cashConfirmDialogOpen} onHide={() => setCashConfirmDialogOpen(false)} centered>
-        <Modal.Body className="text-center p-4" style={{ backgroundColor: '#1a1a1a', color: '#ffffff' }}>
-          <div className="mb-4">
-            <i className="bi bi-cash-coin" style={{ fontSize: '3rem', color: '#ffffff' }}></i>
-          </div>
-          <h4 className="mb-3" style={{ color: '#ffffff' }}>Cash Payment</h4>
-          <p className="mb-3" style={{ color: '#ffffff' }}>Payment received successfully!</p>
-          <div className="mb-4" style={{ backgroundColor: '#3a3a3a', border: '1px solid #ffffff', padding: '1rem', borderRadius: '8px' }}>
-            <h5 className="mb-2" style={{ color: '#ffffff' }}>Change Due</h5>
-            <h3 className="mb-0" style={{ color: '#ffffff' }}>€{changeDue.toFixed(2)}</h3>
-          </div>
-          <p className="mb-4" style={{ color: '#aaaaaa' }}>This dialog will close automatically in 5 seconds...</p>
-          <Button 
-            size="lg" 
-            onClick={() => {
-              // Clear the auto-close timeout if user manually clicks OK
-              if (cashPaymentTimeoutRef.current) {
-                clearTimeout(cashPaymentTimeoutRef.current);
-                cashPaymentTimeoutRef.current = null;
-              }
-              setCashConfirmDialogOpen(false);
-              processCashPayment();
-            }}
-            style={{ backgroundColor: '#3a3a3a', border: '1px solid #ffffff', color: '#ffffff' }}
-            className="px-5"
-            disabled={paymentInProgressRef.current || loading}
-          >
-            OK
-          </Button>
-        </Modal.Body>
-      </Modal>
-
       {/* Split Payment Dialog */}
       <Modal show={splitPaymentDialogOpen} onHide={() => setSplitPaymentDialogOpen(false)} centered size="lg">
         <Modal.Header closeButton style={{ backgroundColor: '#1a1a1a', color: '#ffffff', borderBottom: '1px solid #333' }}>
@@ -3660,129 +3408,6 @@ const SalesPage = () => {
       </Modal>
 
       {/* Discount Selection Modal */}
-      <Modal show={discountDialogOpen} onHide={() => {
-        setDiscountDialogOpen(false);
-        setCustomDiscountAmount('');
-      }} centered>
-        <Modal.Header closeButton style={{ backgroundColor: '#1a1a1a', borderBottom: '1px solid #2a2a2a', color: '#ffffff' }}>
-          <Modal.Title style={{ color: '#ffffff' }}>
-            <i className="bi bi-percent me-2" style={{ color: '#ffffff' }}></i>
-            Apply Discount
-          </Modal.Title>
-        </Modal.Header>
-        <Modal.Body className="p-4" style={{ backgroundColor: '#1a1a1a', color: '#ffffff' }}>
-          <div className="row g-3">
-            {/* Percentage Discounts */}
-            <div className="col-12">
-              <h6 className="mb-3" style={{ color: '#aaaaaa' }}>Percentage Discounts</h6>
-              <div className="row g-2">
-                <div className="col-4">
-                  <Button 
-                    className="w-100 py-3"
-                    onClick={() => handleDiscountSelect({ type: 'percentage', value: 5 })}
-                    style={{ backgroundColor: '#3a3a3a', border: '1px solid #ffffff', color: '#ffffff' }}
-                  >
-                    5%
-                  </Button>
-                </div>
-                <div className="col-4">
-                  <Button 
-                    className="w-100 py-3"
-                    onClick={() => handleDiscountSelect({ type: 'percentage', value: 10 })}
-                    style={{ backgroundColor: '#3a3a3a', border: '1px solid #ffffff', color: '#ffffff' }}
-                  >
-                    10%
-                  </Button>
-                </div>
-                <div className="col-4">
-                  <Button 
-                    className="w-100 py-3"
-                    onClick={() => handleDiscountSelect({ type: 'percentage', value: 20 })}
-                    style={{ backgroundColor: '#3a3a3a', border: '1px solid #ffffff', color: '#ffffff' }}
-                  >
-                    20%
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            {/* Custom Amount Discount */}
-            <div className="col-12">
-              <h6 className="mb-3" style={{ color: '#aaaaaa' }}>Custom Amount Discount</h6>
-              <div className="row g-2">
-                <div className="col-8">
-                  <Form.Control
-                    type="text"
-                    placeholder="Enter amount (€)"
-                    value={customDiscountAmount}
-                    onChange={(e) => setCustomDiscountAmount(e.target.value)}
-                    className="form-control-lg"
-                    style={{ backgroundColor: '#3a3a3a', border: '1px solid #4a4a4a', color: '#ffffff' }}
-                  />
-                </div>
-                <div className="col-4">
-                  <Button 
-                    className="w-100 py-3"
-                    onClick={handleCustomDiscountApply}
-                    disabled={!customDiscountAmount || parseFloat(customDiscountAmount) <= 0 || parseFloat(customDiscountAmount) > calculateSubtotal()}
-                    style={{ backgroundColor: '#3a3a3a', border: '1px solid #ffffff', color: '#ffffff' }}
-                  >
-                    Apply
-                  </Button>
-                </div>
-              </div>
-              <div className="mt-2">
-                <small style={{ color: '#aaaaaa' }}>
-                  Maximum: €{calculateSubtotal().toFixed(2)}
-                </small>
-              </div>
-            </div>
-
-            {/* Current Cart Summary */}
-            <div className="col-12">
-              <div className="p-3 rounded" style={{ backgroundColor: '#3a3a3a', color: '#ffffff' }}>
-                <h6 className="mb-2" style={{ color: '#ffffff' }}>Current Cart Summary</h6>
-                <div className="d-flex justify-content-between" style={{ color: '#ffffff' }}>
-                  <span>Subtotal:</span>
-                  <span>€{calculateSubtotal().toFixed(2)}</span>
-                </div>
-                {appliedDiscount && (
-                  <>
-                    <div className="d-flex justify-content-between" style={{ color: '#ffffff' }}>
-                      <span>Discount:</span>
-                      <span>-€{calculateDiscountAmount().toFixed(2)}</span>
-                    </div>
-                    <hr className="my-2" style={{ borderColor: '#4a4a4a' }} />
-                    <div className="d-flex justify-content-between fw-bold" style={{ color: '#ffffff' }}>
-                      <span>Total:</span>
-                      <span>€{calculateTotal().toFixed(2)}</span>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        </Modal.Body>
-        <Modal.Footer style={{ backgroundColor: '#1a1a1a', borderTop: '1px solid #2a2a2a' }}>
-          {appliedDiscount && (
-            <Button 
-              onClick={handleRemoveDiscount}
-              className="me-auto"
-              style={{ backgroundColor: '#3a3a3a', border: '1px solid #ffffff', color: '#ffffff' }}
-            >
-              <i className="bi bi-x-circle me-1"></i>
-              Remove Discount
-            </Button>
-          )}
-          <Button 
-            onClick={() => setDiscountDialogOpen(false)}
-            style={{ backgroundColor: '#3a3a3a', border: '1px solid #ffffff', color: '#ffffff' }}
-          >
-            Cancel
-          </Button>
-        </Modal.Footer>
-      </Modal>
-
       {/* Out of Stock Dialog */}
       <Modal show={outOfStockDialogOpen} onHide={() => setOutOfStockDialogOpen(false)} centered>
         <Modal.Header closeButton style={{ backgroundColor: '#1a1a1a', borderBottom: '1px solid #2a2a2a', color: '#ffffff' }}>

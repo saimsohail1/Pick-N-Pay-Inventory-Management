@@ -206,19 +206,8 @@ public class KitchenOrderService {
     private void applyServiceType(KitchenOrder order, KitchenOrderDTO dto) {
         KitchenOrderType type = dto.getOrderType() != null ? dto.getOrderType() : KitchenOrderType.TAKEAWAY;
         order.setOrderType(type);
-        if (type == KitchenOrderType.TAKEAWAY) {
-            order.setTableNumber(null);
-            return;
-        }
-        Integer table = dto.getTableNumber();
-        if (table == null || table < 1 || table > 9) {
-            throw new RuntimeException("Pick a free table (1-9) for eat in");
-        }
-        if (kitchenOrderRepository.existsByTableNumberAndOrderTypeAndStatusNot(
-                table, KitchenOrderType.EAT_IN, KitchenOrderStatus.PAID)) {
-            throw new RuntimeException("Table " + table + " is already taken");
-        }
-        order.setTableNumber(table);
+        // Table numbers are optional for eat-in; takeaway never has a table.
+        order.setTableNumber(null);
     }
 
     private KitchenOrderItemDTO toItemDto(KitchenOrderItem line) {

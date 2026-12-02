@@ -27,8 +27,10 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -188,33 +190,56 @@ class KitchenOrderServiceTest {
     }
 
     @Test
-    void createEatInStoresTableNumber() {
+    void createEatInDoesNotRequireTable() {
         when(orderTicketCounterRepository.allocateNext(LocalDate.now())).thenReturn(3);
-        when(kitchenOrderRepository.existsByTableNumberAndOrderTypeAndStatusNot(
-                4, KitchenOrderType.EAT_IN, KitchenOrderStatus.PAID)).thenReturn(false);
 
         KitchenOrderDTO dto = newOrder("Chapli Kebab", "9.99");
         dto.setOrderType(KitchenOrderType.EAT_IN);
-        dto.setTableNumber(4);
+        dto.setTableNumber(null);
 
         KitchenOrderDTO created = kitchenOrderService.create(dto);
 
         assertEquals(KitchenOrderType.EAT_IN, created.getOrderType());
-        assertEquals(4, created.getTableNumber());
+        assertNull(created.getTableNumber());
+        verify(kitchenOrderRepository, never()).existsByTableNumberAndOrderTypeAndStatusNot(
+                anyInt(), any(), any());
     }
 
     @Test
-    void createEatInRejectsTakenTable() {
-        when(kitchenOrderRepository.existsByTableNumberAndOrderTypeAndStatusNot(
-                4, KitchenOrderType.EAT_IN, KitchenOrderStatus.PAID)).thenReturn(true);
+    void createEatInIgnoresProvidedTableNumber() {
+        when(orderTicketCounterRepository.allocateNext(LocalDate.now())).thenReturn(4);
 
         KitchenOrderDTO dto = newOrder("Chapli Kebab", "9.99");
         dto.setOrderType(KitchenOrderType.EAT_IN);
-        dto.setTableNumber(4);
+        dto.setTableNumber(7);
 
-        RuntimeException error = assertThrows(RuntimeException.class, () -> kitchenOrderService.create(dto));
-        assertEquals("Table 4 is already taken", error.getMessage());
-        verify(orderTicketCounterRepository, never()).allocateNext(any());
+        KitchenOrderDTO created = kitchenOrderService.create(dto);
+
+        assertEquals(KitchenOrderType.EAT_IN, created.getOrderType());
+        assertNull(created.getTableNumber());
+    }
+
+    @Test
+    void createTakeawayStoresTakeawayWithoutTable() {
+        when(orderTicketCounterRepository.allocateNext(LocalDate.now())).thenReturn(5);
+
+        KitchenOrderDTO dto = newOrder("Mixed Platter", "29.99");
+        dto.setOrderType(KitchenOrderType.TAKEAWAY);
+
+        KitchenOrderDTO created = kitchenOrderService.create(dto);
+
+        assertEquals(KitchenOrderType.TAKEAWAY, created.getOrderType());
+        assertNull(created.getTableNumber());
+    }
+
+    @Test
+    void createDefaultsMissingOrderTypeToTakeaway() {
+        when(orderTicketCounterRepository.allocateNext(LocalDate.now())).thenReturn(6);
+
+        KitchenOrderDTO created = kitchenOrderService.create(newOrder("Coke", "1.50"));
+
+        assertEquals(KitchenOrderType.TAKEAWAY, created.getOrderType());
+        assertNull(created.getTableNumber());
     }
 
     @Test

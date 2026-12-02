@@ -22,8 +22,10 @@ export const printReceiptRaw = async (sale, companyName = "ADAMS GREEN", company
 /**
  * Kitchen / pickup ticket: large daily order number (1-99) and items only.
  */
+const isEatInOrder = (order) => String(order?.orderType || '').toUpperCase() === 'EAT_IN';
+
 const hasTable = (order) =>
-  order?.orderType === 'EAT_IN' && order.tableNumber != null && order.tableNumber !== '';
+  isEatInOrder(order) && order.tableNumber != null && order.tableNumber !== '';
 
 const ticketServiceBlock = (order) => {
   if (hasTable(order)) {
@@ -32,12 +34,18 @@ const ticketServiceBlock = (order) => {
       <div class="center number">${order.tableNumber}</div>
     `;
   }
+  if (isEatInOrder(order)) {
+    return `<div class="center service">EAT IN</div>`;
+  }
   return `<div class="center service">TAKEAWAY</div>`;
 };
 
 const billServiceBlock = (order) => {
   if (hasTable(order)) {
     return `<div class="center order">TABLE ${order.tableNumber}</div>`;
+  }
+  if (isEatInOrder(order)) {
+    return `<div class="center bill-label">EAT IN</div>`;
   }
   return `<div class="center bill-label">TAKEAWAY</div>`;
 };

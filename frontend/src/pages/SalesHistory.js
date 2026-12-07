@@ -175,10 +175,18 @@ const SalesHistory = () => {
     setSelectedUserId(id);
   };
 
-  const handleEditSale = (sale) => {
+  const handleEditSale = async (sale) => {
     console.log("[SalesHistory] handleEditSale", sale);
-    setSaleToEdit(sale);
-    setEditDialogOpen(true);
+    try {
+      // List endpoint returns summaries only — load full sale graph for edit
+      const response = await salesAPI.getById(sale.id);
+      const fullSale = response?.data || response;
+      setSaleToEdit(fullSale);
+      setEditDialogOpen(true);
+    } catch (err) {
+      console.error("[SalesHistory] load sale for edit failed", err);
+      setError(err.message || "Failed to load sale details");
+    }
   };
 
   const handleDeleteSale = (sale) => {
@@ -242,6 +250,10 @@ const SalesHistory = () => {
 
   const handlePrintSale = async (sale) => {
     try {
+      // List rows are summaries — fetch full sale (items) before printing
+      const saleResponse = await salesAPI.getById(sale.id);
+      const fullSale = saleResponse?.data || saleResponse;
+
       // Fetch latest company settings before printing
       let currentCompanySettings = companySettings;
       try {
@@ -265,7 +277,7 @@ const SalesHistory = () => {
           // Use logged-in user's name as cashier when printing from SalesHistory
           const cashierName = user?.username || null;
           await printReceiptRaw(
-        sale, 
+        fullSale, 
         currentCompanySettings.companyName, 
             currentCompanySettings.address,
             null, // printerName

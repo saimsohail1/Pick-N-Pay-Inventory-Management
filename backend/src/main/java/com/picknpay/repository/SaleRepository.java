@@ -1,6 +1,7 @@
 package com.picknpay.repository;
 
 import com.picknpay.dto.CategorySummaryDTO;
+import com.picknpay.dto.SaleSummaryDTO;
 import com.picknpay.dto.VatSummaryDTO;
 import com.picknpay.entity.Sale;
 import com.picknpay.entity.PaymentMethod;
@@ -17,6 +18,26 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
     
     // Get all sales ordered by sale date descending
     List<Sale> findAllByOrderBySaleDateDesc();
+
+    // Lightweight list projections (no sale_items / payments hydration)
+    @Query("SELECT new com.picknpay.dto.SaleSummaryDTO(s.id, s.totalAmount, s.saleDate, s.paymentMethod, u.id, s.notes, s.selectedVatRate) " +
+           "FROM Sale s LEFT JOIN s.user u ORDER BY s.saleDate DESC")
+    List<SaleSummaryDTO> findAllSummariesByOrderBySaleDateDesc();
+
+    @Query("SELECT new com.picknpay.dto.SaleSummaryDTO(s.id, s.totalAmount, s.saleDate, s.paymentMethod, u.id, s.notes, s.selectedVatRate) " +
+           "FROM Sale s LEFT JOIN s.user u WHERE s.saleDate BETWEEN :startDate AND :endDate ORDER BY s.saleDate DESC")
+    List<SaleSummaryDTO> findSaleSummariesByDateRange(@Param("startDate") LocalDateTime startDate,
+                                                      @Param("endDate") LocalDateTime endDate);
+
+    @Query("SELECT new com.picknpay.dto.SaleSummaryDTO(s.id, s.totalAmount, s.saleDate, s.paymentMethod, u.id, s.notes, s.selectedVatRate) " +
+           "FROM Sale s LEFT JOIN s.user u WHERE u.id = :userId AND s.saleDate BETWEEN :startDate AND :endDate ORDER BY s.saleDate DESC")
+    List<SaleSummaryDTO> findSaleSummariesByUserIdAndDateRange(@Param("userId") Long userId,
+                                                              @Param("startDate") LocalDateTime startDate,
+                                                              @Param("endDate") LocalDateTime endDate);
+
+    @Query("SELECT new com.picknpay.dto.SaleSummaryDTO(s.id, s.totalAmount, s.saleDate, s.paymentMethod, u.id, s.notes, s.selectedVatRate) " +
+           "FROM Sale s LEFT JOIN s.user u WHERE u.id = :userId ORDER BY s.saleDate DESC")
+    List<SaleSummaryDTO> findSaleSummariesByUserId(@Param("userId") Long userId);
     
     // Get sales by date range
     @Query("SELECT s FROM Sale s WHERE s.saleDate BETWEEN :startDate AND :endDate ORDER BY s.saleDate DESC")

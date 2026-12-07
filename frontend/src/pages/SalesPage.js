@@ -1558,7 +1558,14 @@ const SalesPage = () => {
       customerName: 'Walk-in Customer'
     };
 
-    setHeldTransactions(prev => [...prev, heldTransaction]);
+    // Cap held carts so a long shift cannot grow unbounded session memory
+    const MAX_HELD_TRANSACTIONS = 20;
+    setHeldTransactions(prev => {
+      const next = [...prev, heldTransaction];
+      return next.length > MAX_HELD_TRANSACTIONS
+        ? next.slice(next.length - MAX_HELD_TRANSACTIONS)
+        : next;
+    });
     setCart([]);
     setSelectedCartItem(null); // Clear selected item when holding transaction
     setSuccess('Transaction held successfully!');

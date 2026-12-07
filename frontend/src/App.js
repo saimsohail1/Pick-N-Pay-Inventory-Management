@@ -16,10 +16,12 @@ import CategoryPage from './pages/CategoryPage';
 import UserPage from './pages/UserPage';
 import AttendancePage from './pages/AttendancePage';
 import CustomerDisplay from './pages/CustomerDisplay';
+import BackendStatusBanner from './components/BackendStatusBanner';
 
 function App() {
   return (
     <AuthProvider>
+      <BackendStatusBanner />
       <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />

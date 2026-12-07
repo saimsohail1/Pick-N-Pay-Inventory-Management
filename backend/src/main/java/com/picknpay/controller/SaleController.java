@@ -1,6 +1,7 @@
 package com.picknpay.controller;
 
 import com.picknpay.dto.SaleDTO;
+import com.picknpay.dto.SaleSummaryDTO;
 import com.picknpay.dto.DailyReportDTO;
 import com.picknpay.service.SaleService;
 import jakarta.validation.Valid;
@@ -26,48 +27,60 @@ public class SaleController {
     private SaleService saleService;
     
     @GetMapping
-    public ResponseEntity<List<SaleDTO>> getAllSales() {
-        List<SaleDTO> sales = saleService.getAllSales();
+    public ResponseEntity<List<SaleSummaryDTO>> getAllSales() {
+        List<SaleSummaryDTO> sales = saleService.getAllSales();
         return ResponseEntity.ok(sales);
     }
     
     @GetMapping("/today")
-    public ResponseEntity<List<SaleDTO>> getTodaySales(
+    public ResponseEntity<List<SaleSummaryDTO>> getTodaySales(
             @RequestParam Long userId,
             @RequestParam boolean isAdmin) {
-        List<SaleDTO> sales = saleService.getTodaySales(userId, isAdmin);
+        List<SaleSummaryDTO> sales = saleService.getTodaySales(userId, isAdmin);
         return ResponseEntity.ok(sales);
     }
     
     @GetMapping("/user/{userId}")
-    public ResponseEntity<List<SaleDTO>> getSalesByUserId(@PathVariable Long userId) {
-        List<SaleDTO> sales = saleService.getSalesByUserId(userId);
+    public ResponseEntity<List<SaleSummaryDTO>> getSalesByUserId(@PathVariable Long userId) {
+        List<SaleSummaryDTO> sales = saleService.getSalesByUserId(userId);
         return ResponseEntity.ok(sales);
     }
     
     @GetMapping("/user/{userId}/date-range")
-    public ResponseEntity<List<SaleDTO>> getSalesByUserIdAndDateRange(
+    public ResponseEntity<?> getSalesByUserIdAndDateRange(
             @PathVariable Long userId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate) {
-        List<SaleDTO> sales = saleService.getSalesByUserIdAndDateRange(userId, startDate, endDate);
-        return ResponseEntity.ok(sales);
+        try {
+            List<SaleSummaryDTO> sales = saleService.getSalesByUserIdAndDateRange(userId, startDate, endDate);
+            return ResponseEntity.ok(sales);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
     }
     
     @GetMapping("/admin/date-range")
-    public ResponseEntity<List<SaleDTO>> getSalesByDateRangeForAdmin(
+    public ResponseEntity<?> getSalesByDateRangeForAdmin(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate) {
-        List<SaleDTO> sales = saleService.getSalesByDateRangeForAdmin(startDate, endDate);
-        return ResponseEntity.ok(sales);
+        try {
+            List<SaleSummaryDTO> sales = saleService.getSalesByDateRangeForAdmin(startDate, endDate);
+            return ResponseEntity.ok(sales);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
     }
     
     @GetMapping("/date-range")
-    public ResponseEntity<List<SaleDTO>> getSalesByDateRange(
+    public ResponseEntity<?> getSalesByDateRange(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate) {
-        List<SaleDTO> sales = saleService.getSalesByDateRange(startDate, endDate);
-        return ResponseEntity.ok(sales);
+        try {
+            List<SaleSummaryDTO> sales = saleService.getSalesByDateRange(startDate, endDate);
+            return ResponseEntity.ok(sales);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
     }
     
     @GetMapping("/daily-report")

@@ -1,6 +1,7 @@
 package com.picknpay.service;
 
 import com.picknpay.dto.SaleDTO;
+import com.picknpay.dto.SaleSummaryDTO;
 import com.picknpay.dto.SaleItemDTO;
 import com.picknpay.dto.SalePaymentDTO;
 import com.picknpay.dto.DailyReportDTO;
@@ -44,10 +45,25 @@ public class SaleService {
     @Autowired
     private SaleItemRepository saleItemRepository;
     
-    public List<SaleDTO> getAllSales() {
-        return saleRepository.findAllByOrderBySaleDateDesc().stream()
-                .map(this::convertToDTO)
-                .collect(Collectors.toList());
+    /** Max inclusive span for list/history queries — prevents accidental year-wide loads. */
+    public static final int MAX_LIST_RANGE_DAYS = 31;
+
+    public void validateListDateRange(LocalDateTime startDate, LocalDateTime endDate) {
+        if (startDate == null || endDate == null) {
+            throw new IllegalArgumentException("startDate and endDate are required");
+        }
+        if (endDate.isBefore(startDate)) {
+            throw new IllegalArgumentException("endDate must be on or after startDate");
+        }
+        long days = java.time.Duration.between(startDate, endDate).toDays();
+        if (days > MAX_LIST_RANGE_DAYS) {
+            throw new IllegalArgumentException(
+                    "Date range too large (" + days + " days). Maximum is " + MAX_LIST_RANGE_DAYS + " days.");
+        }
+    }
+
+    public List<SaleSummaryDTO> getAllSales() {
+        return saleRepository.findAllSummariesByOrderBySaleDateDesc();
     }
     
     public Optional<SaleDTO> getSaleById(Long id) {
@@ -55,32 +71,27 @@ public class SaleService {
                 .map(this::convertToDTO);
     }
     
-    public List<SaleDTO> getSalesByDateRange(LocalDateTime startDate, LocalDateTime endDate) {
-        return saleRepository.findSalesByDateRange(startDate, endDate).stream()
-                .map(this::convertToDTO)
-                .collect(Collectors.toList());
+    public List<SaleSummaryDTO> getSalesByDateRange(LocalDateTime startDate, LocalDateTime endDate) {
+        validateListDateRange(startDate, endDate);
+        return saleRepository.findSaleSummariesByDateRange(startDate, endDate);
     }
     
     // New methods for role-based filtering
-    public List<SaleDTO> getSalesByUserIdAndDateRange(Long userId, LocalDateTime startDate, LocalDateTime endDate) {
-        return saleRepository.findSalesByUserIdAndDateRange(userId, startDate, endDate).stream()
-                .map(this::convertToDTO)
-                .collect(Collectors.toList());
+    public List<SaleSummaryDTO> getSalesByUserIdAndDateRange(Long userId, LocalDateTime startDate, LocalDateTime endDate) {
+        validateListDateRange(startDate, endDate);
+        return saleRepository.findSaleSummariesByUserIdAndDateRange(userId, startDate, endDate);
     }
     
-    public List<SaleDTO> getSalesByUserId(Long userId) {
-        return saleRepository.findSalesByUserId(userId).stream()
-                .map(this::convertToDTO)
-                .collect(Collectors.toList());
+    public List<SaleSummaryDTO> getSalesByUserId(Long userId) {
+        return saleRepository.findSaleSummariesByUserId(userId);
     }
     
-    public List<SaleDTO> getSalesByDateRangeForAdmin(LocalDateTime startDate, LocalDateTime endDate) {
-        return saleRepository.findSalesByDateRangeForAdmin(startDate, endDate).stream()
-                .map(this::convertToDTO)
-                .collect(Collectors.toList());
+    public List<SaleSummaryDTO> getSalesByDateRangeForAdmin(LocalDateTime startDate, LocalDateTime endDate) {
+        validateListDateRange(startDate, endDate);
+        return saleRepository.findSaleSummariesByDateRange(startDate, endDate);
     }
     
-    public List<SaleDTO> getTodaySales(Long userId, boolean isAdmin) {
+    public List<SaleSummaryDTO> getTodaySales(Long userId, boolean isAdmin) {
         LocalDateTime startOfDay = LocalDateTime.now().withHour(0).withMinute(0).withSecond(0).withNano(0);
         LocalDateTime endOfDay = LocalDateTime.now().withHour(23).withMinute(59).withSecond(59).withNano(999999999);
         

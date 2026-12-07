@@ -52,16 +52,120 @@ if (process.platform !== 'win32') {
 }
 
 const DEFAULT_PRINTER = 'SGT-116Receipt'; // ✅ Your actual printer name
+const PRINT_WINDOW_TIMEOUT_MS = 15000;
+const MAX_CONCURRENT_PRINT_WINDOWS = 2;
+const BACKEND_MAX_RESTARTS = 2;
+const BACKEND_RESTART_DELAY_MS = 2000;
 
 let mainWindow;
 let customerDisplayWindow;
 let backendProcess;
+let backendStopping = false;
+let backendRestartAttempts = 0;
+let activePrintWindows = 0;
 let currentCartState = {
   cart: [],
   subtotal: 0,
   discountAmount: 0,
   total: 0
 };
+
+/**
+ * Notify the main renderer of a recoverable backend/UI issue.
+ */
+function notifyMainWindow(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.webContents.send(channel, payload);
+    } catch (err) {
+      console.error(`Failed to send ${channel} to main window:`, err);
+    }
+  }
+}
+
+/**
+ * Print HTML via a hidden BrowserWindow with hard timeout + safe destroy.
+ * Prevents orphaned windows when did-finish-load or the printer spooler hangs.
+ */
+function printHtmlSilent(html) {
+  if (activePrintWindows >= MAX_CONCURRENT_PRINT_WINDOWS) {
+    return Promise.reject(new Error('Printer busy — too many print jobs in progress'));
+  }
+
+  activePrintWindows += 1;
+
+  const printWindow = new BrowserWindow({
+    show: false,
+    webPreferences: { sandbox: true }
+  });
+
+  const dataUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
+  printWindow.loadURL(dataUrl);
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let released = false;
+
+    const releaseSlot = () => {
+      if (released) return;
+      released = true;
+      activePrintWindows = Math.max(0, activePrintWindows - 1);
+    };
+
+    const destroyWindow = () => {
+      if (!printWindow.isDestroyed()) {
+        try {
+          printWindow.destroy();
+        } catch (err) {
+          console.error('Failed to destroy print window:', err);
+        }
+      }
+      releaseSlot();
+    };
+
+    const settle = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      // Brief delay so the spooler can accept the job before we tear down
+      setTimeout(destroyWindow, 300);
+      fn(value);
+    };
+
+    const timeoutId = setTimeout(() => {
+      console.error('⏱️ Print window timed out — destroying orphan window');
+      settle(reject, new Error('Print timed out'));
+    }, PRINT_WINDOW_TIMEOUT_MS);
+
+    printWindow.webContents.on('did-finish-load', () => {
+      if (settled || printWindow.isDestroyed()) return;
+      printWindow.webContents.print({
+        silent: true,
+        printBackground: true
+      }, (success, failureReason) => {
+        console.log('📄 Print callback:', { success, failureReason });
+        if (success) {
+          settle(resolve, { success: true, message: 'Printed successfully' });
+        } else {
+          settle(reject, new Error(failureReason || 'Print failed'));
+        }
+      });
+    });
+
+    printWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
+      settle(reject, new Error(`Print window failed to load (${errorCode}): ${errorDescription}`));
+    });
+
+    printWindow.on('closed', () => {
+      releaseSlot();
+      if (!settled) {
+        settled = true;
+        clearTimeout(timeoutId);
+        reject(new Error('Print window closed unexpectedly'));
+      }
+    });
+  });
+}
 
 /**
  * Start backend Java process
@@ -103,8 +207,51 @@ function startBackend() {
     console.error('❌ Failed to start backend:', err);
   });
 
-  backendProcess.on('exit', (code) => {
-    console.log(`ℹ️ Backend process exited with code ${code}`);
+  backendProcess.on('exit', (code, signal) => {
+    console.log(`ℹ️ Backend process exited with code ${code}${signal ? ` signal ${signal}` : ''}`);
+    backendProcess = null;
+
+    // Intentional shutdown — do not respawn
+    if (backendStopping || app.isQuitting) {
+      return;
+    }
+
+    if (backendRestartAttempts >= BACKEND_MAX_RESTARTS) {
+      console.error('❌ Backend restart limit reached — leaving API down');
+      notifyMainWindow('backend-status', {
+        status: 'down',
+        message: 'Backend stopped unexpectedly and could not be restarted. Please restart the app.'
+      });
+      return;
+    }
+
+    backendRestartAttempts += 1;
+    const attempt = backendRestartAttempts;
+    console.warn(`🔁 Backend crashed — respawning (attempt ${attempt}/${BACKEND_MAX_RESTARTS}) in ${BACKEND_RESTART_DELAY_MS}ms`);
+    notifyMainWindow('backend-status', {
+      status: 'restarting',
+      message: `Backend reconnecting (attempt ${attempt}/${BACKEND_MAX_RESTARTS})…`
+    });
+
+    setTimeout(() => {
+      if (backendStopping || app.isQuitting) return;
+      try {
+        killOrphanedBackend(8080);
+      } catch (e) {
+        // ignore
+      }
+      startBackend();
+      // Give the JVM a moment, then clear the warning if we are still up
+      setTimeout(() => {
+        if (backendProcess && !backendProcess.killed) {
+          backendRestartAttempts = 0;
+          notifyMainWindow('backend-status', {
+            status: 'up',
+            message: 'Backend reconnected'
+          });
+        }
+      }, 8000);
+    }, BACKEND_RESTART_DELAY_MS);
   });
 }
 
@@ -137,6 +284,8 @@ function killOrphanedBackend(port) {
  */
 function stopBackend() {
   return new Promise((resolve) => {
+    backendStopping = true;
+
     if (!backendProcess) return resolve();
 
     const proc = backendProcess;
@@ -246,6 +395,37 @@ function createWindow() {
     mainWindow = null;
   });
 
+  const recoverMainWindow = (reason) => {
+    console.error(`🪟 Main window renderer lost (${reason}) — reloading`);
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      mainWindow = null;
+      if (!app.isQuitting) {
+        createWindow();
+      }
+      return;
+    }
+    try {
+      mainWindow.reload();
+    } catch (err) {
+      console.error('Failed to reload main window, recreating:', err);
+      try {
+        mainWindow.destroy();
+      } catch (e) {}
+      mainWindow = null;
+      if (!app.isQuitting) {
+        createWindow();
+      }
+    }
+  };
+
+  mainWindow.webContents.on('crashed', () => {
+    recoverMainWindow('crashed');
+  });
+
+  mainWindow.webContents.on('render-process-gone', (event, details) => {
+    recoverMainWindow(`render-process-gone: ${details?.reason || 'unknown'}`);
+  });
+
   if (isDev) {
     mainWindow.webContents.openDevTools();
   }
@@ -338,13 +518,19 @@ function createCustomerDisplayWindow() {
   });
 
   customerDisplayWindow.webContents.on('crashed', () => {
-    console.error('📺 Customer display window crashed');
+    console.error('📺 Customer display window crashed — recreating');
     customerDisplayWindow = null;
+    if (!app.isQuitting) {
+      setTimeout(() => createCustomerDisplayWindow(), 500);
+    }
   });
 
   customerDisplayWindow.webContents.on('render-process-gone', (event, details) => {
     console.error('📺 Customer display render process gone:', details);
     customerDisplayWindow = null;
+    if (!app.isQuitting) {
+      setTimeout(() => createCustomerDisplayWindow(), 500);
+    }
   });
 }
 
@@ -355,6 +541,7 @@ ipcMain.on('app-closing', async () => {
   console.log('📩 Received app-closing from renderer');
 
   app.isQuitting = true;
+  backendStopping = true;
 
   if (customerDisplayWindow && !customerDisplayWindow.isDestroyed()) {
     customerDisplayWindow.removeAllListeners('close');
@@ -434,40 +621,9 @@ ipcMain.handle('open-till', async (event, options = {}) => {
 </html>
     `;
 
-    // Use Electron's built-in printing (goes through print spooler, triggers drawer)
-    const printWindow = new BrowserWindow({
-      show: false,
-      webPreferences: { sandbox: true }
-    });
-
-    const dataUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
-    printWindow.loadURL(dataUrl);
-
-    return new Promise((resolve, reject) => {
-      printWindow.webContents.on('did-finish-load', () => {
-        printWindow.webContents.print({
-          silent: true,
-          printBackground: true
-          // Don't specify deviceName - let it use the default printer
-          // deviceName can cause errors if the printer name doesn't match exactly
-        }, (success, failureReason) => {
-          console.log('📄 Till open print callback:', { success, failureReason });
-          if (!printWindow.isDestroyed()) {
-            setTimeout(() => printWindow.close(), 300);
-          }
-          if (success) {
-            resolve({ success: true, message: 'Till opened successfully' });
-          } else {
-            reject(new Error(failureReason || 'Failed to open till'));
-          }
-        });
-      });
-
-      printWindow.on('error', (err) => {
-        if (!printWindow.isDestroyed()) printWindow.close();
-        reject(err);
-      });
-    });
+    // Print goes through spooler and triggers the drawer; window always destroyed
+    await printHtmlSilent(html);
+    return { success: true, message: 'Till opened successfully' };
   } catch (error) {
     console.error('❌ Failed to open till:', error);
     return { success: false, message: error.message || 'Failed to open till' };
@@ -523,46 +679,13 @@ ipcMain.on('show-customer-display', () => {
  */
 ipcMain.handle('print-silent', async (event, options = {}) => {
   try {
-    const { html, printerName } = options;
-    
+    const { html } = options;
+
     if (!html) {
       throw new Error('HTML content is required for printing');
     }
 
-    // Use Electron's built-in silent printing (no dialog)
-    const printWindow = new BrowserWindow({
-      show: false,
-      webPreferences: { sandbox: true }
-    });
-
-    const dataUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
-    printWindow.loadURL(dataUrl);
-
-    return new Promise((resolve, reject) => {
-      printWindow.webContents.on('did-finish-load', () => {
-        printWindow.webContents.print({
-          silent: true,
-          printBackground: true
-          // Don't specify deviceName - let it use the default printer
-          // deviceName can cause errors if the printer name doesn't match exactly
-        }, (success, failureReason) => {
-          console.log('📄 Print callback:', { success, failureReason });
-          if (!printWindow.isDestroyed()) {
-            setTimeout(() => printWindow.close(), 300);
-          }
-          if (success) {
-            resolve({ success: true, message: 'Printed successfully' });
-          } else {
-            reject(new Error(failureReason || 'Print failed'));
-          }
-        });
-      });
-
-      printWindow.on('error', (err) => {
-        if (!printWindow.isDestroyed()) printWindow.close();
-        reject(err);
-      });
-    });
+    return await printHtmlSilent(html);
   } catch (error) {
     console.error('❌ Silent print error:', error);
     return { success: false, message: error.message || 'Print failed' };
@@ -603,7 +726,10 @@ app.whenReady().then(() => {
   }, 1000);
 });
 
-app.on('before-quit', () => { stopBackend(); });
+app.on('before-quit', () => {
+  backendStopping = true;
+  stopBackend();
+});
 
 app.on('window-all-closed', () => {
   app.exit(0);

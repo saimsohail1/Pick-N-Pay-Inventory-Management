@@ -82,10 +82,9 @@ class KitchenOrderControllerIntegrationTest {
     }
 
     @Test
-    void eatInRejectsATakenTable() throws Exception {
+    void eatInAllowsMultipleWithoutTableConflict() throws Exception {
         KitchenOrderDTO first = new KitchenOrderDTO();
         first.setOrderType(com.picknpay.entity.KitchenOrderType.EAT_IN);
-        first.setTableNumber(3);
         KitchenOrderItemDTO line = new KitchenOrderItemDTO();
         line.setQuantity(1);
         line.setUnitPrice(new BigDecimal("5.99"));
@@ -101,14 +100,102 @@ class KitchenOrderControllerIntegrationTest {
 
         KitchenOrderDTO second = new KitchenOrderDTO();
         second.setOrderType(com.picknpay.entity.KitchenOrderType.EAT_IN);
-        second.setTableNumber(3);
         second.setItems(List.of(line));
-        MvcResult taken = mockMvc.perform(post("/api/kitchen-orders")
+        mockMvc.perform(post("/api/kitchen-orders")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(second)))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().isCreated());
+
+        MvcResult open = mockMvc.perform(get("/api/kitchen-orders/open"))
+                .andExpect(status().isOk())
                 .andReturn();
-        assertEquals("Table 3 is already taken", taken.getResponse().getContentAsString());
+        JsonNode openOrders = objectMapper.readTree(open.getResponse().getContentAsString());
+        assertEquals(2, openOrders.size());
+    }
+
+    @Test
+    void deletePersistsDiscardLogVisibleViaHttp() throws Exception {
+        JsonNode created = read(sendOrder("Discard Me"));
+        long orderId = created.get("id").asLong();
+
+        mockMvc.perform(delete("/api/kitchen-orders/" + orderId)
+                        .param("action", "DELETE")
+                        .param("performedByUserId", "9"))
+                .andExpect(status().isOk());
+
+        String start = java.time.LocalDate.now().atStartOfDay().toString();
+        String end = java.time.LocalDate.now().atTime(23, 59, 59).toString();
+        MvcResult discarded = mockMvc.perform(get("/api/kitchen-orders/discarded")
+                        .param("startDate", start)
+                        .param("endDate", end))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode logs = objectMapper.readTree(discarded.getResponse().getContentAsString());
+        assertTrue(logs.isArray());
+        assertTrue(logs.size() >= 1);
+        boolean found = false;
+        for (JsonNode log : logs) {
+            if (log.get("kitchenOrderId").asLong() == orderId) {
+                found = true;
+                assertEquals("DELETE", log.get("actionType").asText());
+                assertEquals(9L, log.get("performedByUserId").asLong());
+                assertEquals("5.99", log.get("totalAmount").asText());
+                assertTrue(log.get("orderSnapshotJson").asText().contains("Discard Me"));
+            }
+        }
+        assertTrue(found, "Expected discard log for deleted order");
+    }
+
+    @Test
+    void clearByTypePersistsClearLogsAndEmptiesSection() throws Exception {
+        KitchenOrderDTO eatIn = new KitchenOrderDTO();
+        eatIn.setOrderType(com.picknpay.entity.KitchenOrderType.EAT_IN);
+        KitchenOrderItemDTO line = new KitchenOrderItemDTO();
+        line.setQuantity(2);
+        line.setUnitPrice(new BigDecimal("3.50"));
+        line.setTotalPrice(new BigDecimal("7.00"));
+        line.setItemName("Naan");
+        line.setVatRate(new BigDecimal("9.00"));
+        eatIn.setItems(List.of(line));
+
+        JsonNode created = read(mockMvc.perform(post("/api/kitchen-orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(eatIn)))
+                .andExpect(status().isCreated())
+                .andReturn());
+
+        MvcResult cleared = mockMvc.perform(delete("/api/kitchen-orders/clear/EAT_IN")
+                        .param("performedByUserId", "3"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode clearBody = objectMapper.readTree(cleared.getResponse().getContentAsString());
+        assertEquals(1, clearBody.get("clearedCount").asInt());
+        assertEquals("EAT_IN", clearBody.get("orderType").asText());
+
+        MvcResult open = mockMvc.perform(get("/api/kitchen-orders/open"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("[]", open.getResponse().getContentAsString());
+
+        String start = java.time.LocalDate.now().atStartOfDay().toString();
+        String end = java.time.LocalDate.now().atTime(23, 59, 59).toString();
+        MvcResult discarded = mockMvc.perform(get("/api/kitchen-orders/discarded")
+                        .param("startDate", start)
+                        .param("endDate", end)
+                        .param("performedByUserId", "3"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode logs = objectMapper.readTree(discarded.getResponse().getContentAsString());
+        boolean found = false;
+        for (JsonNode log : logs) {
+            if (log.get("kitchenOrderId").asLong() == created.get("id").asLong()) {
+                found = true;
+                assertEquals("CLEAR", log.get("actionType").asText());
+                assertEquals("EAT_IN", log.get("orderType").asText());
+                assertEquals(2, log.get("itemCount").asInt());
+            }
+        }
+        assertTrue(found, "Expected CLEAR discard log for cleared eat-in order");
     }
 
     @Test

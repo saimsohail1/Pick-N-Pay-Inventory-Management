@@ -1,16 +1,21 @@
 package com.picknpay.controller;
 
 import com.picknpay.dto.KitchenOrderDTO;
+import com.picknpay.dto.KitchenOrderDiscardLogDTO;
 import com.picknpay.dto.KitchenOrderPayDTO;
 import com.picknpay.dto.SaleDTO;
+import com.picknpay.entity.KitchenOrderDiscardAction;
 import com.picknpay.entity.KitchenOrderStatus;
+import com.picknpay.entity.KitchenOrderType;
 import com.picknpay.service.KitchenOrderService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,10 +79,41 @@ public class KitchenOrderController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> delete(@PathVariable Long id) {
+    public ResponseEntity<?> delete(
+            @PathVariable Long id,
+            @RequestParam(required = false, defaultValue = "DELETE") KitchenOrderDiscardAction action,
+            @RequestParam(required = false) Long performedByUserId) {
         try {
-            kitchenOrderService.deleteUnpaid(id);
+            kitchenOrderService.deleteUnpaid(id, action, performedByUserId);
             return ResponseEntity.ok().build();
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    @DeleteMapping("/clear/{orderType}")
+    public ResponseEntity<?> clearByType(
+            @PathVariable KitchenOrderType orderType,
+            @RequestParam(required = false) Long performedByUserId) {
+        try {
+            int clearedCount = kitchenOrderService.clearUnpaidByType(orderType, performedByUserId);
+            Map<String, Object> response = new HashMap<>();
+            response.put("clearedCount", clearedCount);
+            response.put("orderType", orderType);
+            return ResponseEntity.ok(response);
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    @GetMapping("/discarded")
+    public ResponseEntity<?> discarded(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate,
+            @RequestParam(required = false) Long performedByUserId) {
+        try {
+            List<KitchenOrderDiscardLogDTO> logs = kitchenOrderService.listDiscarded(startDate, endDate, performedByUserId);
+            return ResponseEntity.ok(logs);
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         }

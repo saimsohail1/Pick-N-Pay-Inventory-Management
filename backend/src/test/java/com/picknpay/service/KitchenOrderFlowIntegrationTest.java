@@ -4,9 +4,13 @@ import com.picknpay.dto.KitchenOrderDTO;
 import com.picknpay.dto.KitchenOrderItemDTO;
 import com.picknpay.dto.KitchenOrderPayDTO;
 import com.picknpay.dto.SaleDTO;
+import com.picknpay.dto.KitchenOrderDiscardLogDTO;
+import com.picknpay.entity.KitchenOrderDiscardAction;
 import com.picknpay.entity.KitchenOrder;
 import com.picknpay.entity.KitchenOrderStatus;
+import com.picknpay.entity.KitchenOrderType;
 import com.picknpay.entity.PaymentMethod;
+import com.picknpay.repository.KitchenOrderDiscardLogRepository;
 import com.picknpay.repository.KitchenOrderRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,11 +43,15 @@ class KitchenOrderFlowIntegrationTest {
     private KitchenOrderRepository kitchenOrderRepository;
 
     @Autowired
+    private KitchenOrderDiscardLogRepository kitchenOrderDiscardLogRepository;
+
+    @Autowired
     private EntityManager entityManager;
 
     @BeforeEach
     void clearTicketCounter() {
         entityManager.createNativeQuery("DELETE FROM order_ticket_counters").executeUpdate();
+        kitchenOrderDiscardLogRepository.deleteAll();
     }
 
     @Test
@@ -88,7 +96,7 @@ class KitchenOrderFlowIntegrationTest {
     void deletedOrderNumberCanBeReusedAfterWrap() {
         KitchenOrderDTO leftover = kitchenOrderService.create(order("Coke"));
         assertEquals(1, leftover.getDisplayOrderNo());
-        kitchenOrderService.deleteUnpaid(leftover.getId());
+        kitchenOrderService.deleteUnpaid(leftover.getId(), KitchenOrderDiscardAction.DELETE, null);
         setCounter(99);
 
         KitchenOrderDTO next = kitchenOrderService.create(order("Water"));
@@ -145,7 +153,8 @@ class KitchenOrderFlowIntegrationTest {
         pay.setPaymentMethod(PaymentMethod.CARD);
         kitchenOrderService.pay(open.getId(), pay);
 
-        assertThrows(RuntimeException.class, () -> kitchenOrderService.deleteUnpaid(open.getId()));
+        assertThrows(RuntimeException.class,
+                () -> kitchenOrderService.deleteUnpaid(open.getId(), KitchenOrderDiscardAction.DELETE, null));
         assertThrows(RuntimeException.class, () -> kitchenOrderService.pay(open.getId(), pay));
     }
 
@@ -163,6 +172,50 @@ class KitchenOrderFlowIntegrationTest {
                 List.of(first.getDisplayOrderNo(), third.getDisplayOrderNo()),
                 kitchenOrderService.listOpen().stream().map(KitchenOrderDTO::getDisplayOrderNo).toList()
         );
+    }
+
+    @Test
+    void deleteUnpaidWritesDiscardAuditRow() {
+        KitchenOrderDTO open = kitchenOrderService.create(order("Audit delete"));
+        kitchenOrderService.deleteUnpaid(open.getId(), KitchenOrderDiscardAction.DELETE, 42L);
+
+        LocalDateTime start = LocalDate.now().atStartOfDay();
+        LocalDateTime end = LocalDate.now().atTime(23, 59, 59);
+        List<KitchenOrderDiscardLogDTO> logs = kitchenOrderService.listDiscarded(start, end, 42L);
+
+        assertEquals(1, logs.size());
+        KitchenOrderDiscardLogDTO log = logs.get(0);
+        assertEquals(open.getId(), log.getKitchenOrderId());
+        assertEquals(KitchenOrderDiscardAction.DELETE, log.getActionType());
+        assertEquals(new BigDecimal("4.99"), log.getTotalAmount());
+        assertEquals(1, log.getItemCount());
+        assertTrue(log.getOrderSnapshotJson().contains("Audit delete"));
+        assertFalse(kitchenOrderRepository.existsById(open.getId()));
+    }
+
+    @Test
+    void clearUnpaidByTypeWritesClearAuditRowsOnlyForThatType() {
+        KitchenOrderDTO eatInDto = order("Eat in clear");
+        eatInDto.setOrderType(KitchenOrderType.EAT_IN);
+        KitchenOrderDTO eatIn = kitchenOrderService.create(eatInDto);
+
+        KitchenOrderDTO takeawayDto = order("Takeaway keep");
+        takeawayDto.setOrderType(KitchenOrderType.TAKEAWAY);
+        KitchenOrderDTO takeaway = kitchenOrderService.create(takeawayDto);
+
+        int cleared = kitchenOrderService.clearUnpaidByType(KitchenOrderType.EAT_IN, 5L);
+        assertEquals(1, cleared);
+
+        assertFalse(kitchenOrderRepository.existsById(eatIn.getId()));
+        assertTrue(kitchenOrderRepository.existsById(takeaway.getId()));
+
+        LocalDateTime start = LocalDate.now().atStartOfDay();
+        LocalDateTime end = LocalDate.now().atTime(23, 59, 59);
+        List<KitchenOrderDiscardLogDTO> logs = kitchenOrderService.listDiscarded(start, end, 5L);
+        assertEquals(1, logs.size());
+        assertEquals(KitchenOrderDiscardAction.CLEAR, logs.get(0).getActionType());
+        assertEquals(KitchenOrderType.EAT_IN, logs.get(0).getOrderType());
+        assertEquals(eatIn.getId(), logs.get(0).getKitchenOrderId());
     }
 
     private KitchenOrderDTO order(String name) {

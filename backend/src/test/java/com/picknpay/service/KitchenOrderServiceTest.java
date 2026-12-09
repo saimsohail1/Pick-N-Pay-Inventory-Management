@@ -4,14 +4,20 @@ import com.picknpay.dto.KitchenOrderDTO;
 import com.picknpay.dto.KitchenOrderItemDTO;
 import com.picknpay.dto.KitchenOrderPayDTO;
 import com.picknpay.dto.SaleDTO;
+import com.picknpay.entity.KitchenOrderDiscardAction;
+import com.picknpay.entity.KitchenOrderDiscardLog;
 import com.picknpay.entity.KitchenOrder;
+import com.picknpay.entity.KitchenOrderItem;
 import com.picknpay.entity.KitchenOrderStatus;
 import com.picknpay.entity.KitchenOrderType;
 import com.picknpay.entity.PaymentMethod;
+import com.picknpay.repository.KitchenOrderDiscardLogRepository;
 import com.picknpay.repository.ItemRepository;
 import com.picknpay.repository.KitchenOrderRepository;
 import com.picknpay.repository.OrderTicketCounterRepository;
 import com.picknpay.repository.UserRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,10 +35,12 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -54,6 +62,12 @@ class KitchenOrderServiceTest {
     @Mock
     private SaleService saleService;
 
+    @Mock
+    private KitchenOrderDiscardLogRepository kitchenOrderDiscardLogRepository;
+
+    @Mock
+    private ObjectMapper objectMapper;
+
     @InjectMocks
     private KitchenOrderService kitchenOrderService;
 
@@ -66,6 +80,11 @@ class KitchenOrderServiceTest {
             }
             return order;
         });
+        try {
+            lenient().when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+        } catch (JsonProcessingException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     @Test
@@ -121,8 +140,18 @@ class KitchenOrderServiceTest {
         KitchenOrder open = openOrder(4, KitchenOrderStatus.PREPARING);
         when(kitchenOrderRepository.lockById(4L)).thenReturn(Optional.of(open));
 
-        kitchenOrderService.deleteUnpaid(4L);
+        kitchenOrderService.deleteUnpaid(4L, KitchenOrderDiscardAction.DELETE, 12L);
 
+        ArgumentCaptor<KitchenOrderDiscardLog> logCaptor = ArgumentCaptor.forClass(KitchenOrderDiscardLog.class);
+        verify(kitchenOrderDiscardLogRepository).save(logCaptor.capture());
+        KitchenOrderDiscardLog log = logCaptor.getValue();
+        assertEquals(4L, log.getKitchenOrderId());
+        assertEquals(KitchenOrderDiscardAction.DELETE, log.getActionType());
+        assertEquals(KitchenOrderType.TAKEAWAY, log.getOrderType());
+        assertEquals(12L, log.getPerformedByUserId());
+        assertEquals(new BigDecimal("4.99"), log.getTotalAmount());
+        assertEquals(1, log.getItemCount());
+        assertTrue(log.getOrderSnapshotJson() != null && !log.getOrderSnapshotJson().isBlank());
         verify(kitchenOrderRepository).delete(open);
     }
 
@@ -131,9 +160,48 @@ class KitchenOrderServiceTest {
         KitchenOrder paid = openOrder(4, KitchenOrderStatus.PAID);
         when(kitchenOrderRepository.lockById(4L)).thenReturn(Optional.of(paid));
 
-        RuntimeException error = assertThrows(RuntimeException.class, () -> kitchenOrderService.deleteUnpaid(4L));
+        RuntimeException error = assertThrows(RuntimeException.class,
+                () -> kitchenOrderService.deleteUnpaid(4L, KitchenOrderDiscardAction.DELETE, null));
         assertEquals("Paid orders cannot be deleted", error.getMessage());
+        verify(kitchenOrderDiscardLogRepository, never()).save(any());
         verify(kitchenOrderRepository, never()).delete(any());
+    }
+
+    @Test
+    void clearUnpaidByTypeRecordsAndDeletesAllMatchingOrders() {
+        KitchenOrder first = openOrder(1, KitchenOrderStatus.PREPARING);
+        first.setOrderType(KitchenOrderType.EAT_IN);
+        KitchenOrder second = openOrder(2, KitchenOrderStatus.READY);
+        second.setOrderType(KitchenOrderType.EAT_IN);
+        when(kitchenOrderRepository.findByOrderTypeAndStatusNotOrderByCreatedAtAscDisplayOrderNoAsc(
+                KitchenOrderType.EAT_IN, KitchenOrderStatus.PAID))
+                .thenReturn(List.of(first, second));
+
+        int cleared = kitchenOrderService.clearUnpaidByType(KitchenOrderType.EAT_IN, 7L);
+
+        assertEquals(2, cleared);
+        ArgumentCaptor<KitchenOrderDiscardLog> logCaptor = ArgumentCaptor.forClass(KitchenOrderDiscardLog.class);
+        verify(kitchenOrderDiscardLogRepository, times(2)).save(logCaptor.capture());
+        assertTrue(logCaptor.getAllValues().stream()
+                .allMatch(log -> log.getActionType() == KitchenOrderDiscardAction.CLEAR));
+        assertTrue(logCaptor.getAllValues().stream()
+                .allMatch(log -> log.getOrderType() == KitchenOrderType.EAT_IN));
+        assertTrue(logCaptor.getAllValues().stream()
+                .allMatch(log -> Long.valueOf(7L).equals(log.getPerformedByUserId())));
+        verify(kitchenOrderRepository).deleteAll(List.of(first, second));
+    }
+
+    @Test
+    void clearUnpaidByTypeReturnsZeroWhenNothingOpen() {
+        when(kitchenOrderRepository.findByOrderTypeAndStatusNotOrderByCreatedAtAscDisplayOrderNoAsc(
+                KitchenOrderType.TAKEAWAY, KitchenOrderStatus.PAID))
+                .thenReturn(List.of());
+
+        int cleared = kitchenOrderService.clearUnpaidByType(KitchenOrderType.TAKEAWAY, null);
+
+        assertEquals(0, cleared);
+        verify(kitchenOrderDiscardLogRepository, never()).save(any());
+        verify(kitchenOrderRepository, never()).deleteAll(any());
     }
 
     @Test
@@ -274,8 +342,18 @@ class KitchenOrderServiceTest {
         order.setId((long) displayNo);
         order.setDisplayOrderNo(displayNo);
         order.setStatus(status);
+        order.setOrderType(KitchenOrderType.TAKEAWAY);
         order.setTotalAmount(new BigDecimal("4.99"));
         order.setCreatedAt(LocalDateTime.now());
+
+        KitchenOrderItem line = new KitchenOrderItem();
+        line.setKitchenOrder(order);
+        line.setQuantity(1);
+        line.setUnitPrice(new BigDecimal("4.99"));
+        line.setTotalPrice(new BigDecimal("4.99"));
+        line.setItemName("Test Item");
+        line.setVatRate(new BigDecimal("9.00"));
+        order.getItems().add(line);
         return order;
     }
 }

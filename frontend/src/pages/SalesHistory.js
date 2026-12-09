@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Table, Button, Form, Alert, Modal, Spinner, Card } from "react-bootstrap";
 import { format } from "date-fns";
-import { salesAPI, usersAPI, companySettingsAPI } from "../services/api";
+import { salesAPI, usersAPI, companySettingsAPI, kitchenOrdersAPI } from "../services/api";
 import { useAuth } from "../contexts/AuthContext";
 import { printReceiptRaw } from '../utils/printUtils';
 
@@ -39,6 +39,8 @@ const SalesHistory = () => {
   const [selectedSaleIds, setSelectedSaleIds] = useState([]);
   const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [viewMode, setViewMode] = useState("SALES"); // SALES | DISCARDED
+  const [discardedOrders, setDiscardedOrders] = useState([]);
 
   // Helper function to format date as DD/MM/YYYY
   const formatDate = (dateStr) => {
@@ -110,10 +112,39 @@ const SalesHistory = () => {
     }
   }, [isAdminUser, user?.id]);
 
+  const fetchDiscardedOrders = useCallback(async (date, userId) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const startDateISO = `${date}T00:00:00.000`;
+      const endDateISO = `${date}T23:59:59.999`;
+
+      let performedByUserId = null;
+      if (isAdminUser && userId && userId !== "") {
+        performedByUserId = userId;
+      } else if (!isAdminUser) {
+        performedByUserId = user?.id;
+      }
+
+      const response = await kitchenOrdersAPI.getDiscarded(startDateISO, endDateISO, performedByUserId);
+      const logs = Array.isArray(response) ? response : (response.data || []);
+      setDiscardedOrders(logs);
+    } catch (err) {
+      console.error("[SalesHistory] fetchDiscardedOrders error", err);
+      setError(err.message || "Failed to fetch discarded orders");
+    } finally {
+      setLoading(false);
+    }
+  }, [isAdminUser, user?.id]);
+
   // ✅ Fetch sales when filters change
   useEffect(() => {
-    fetchSales(selectedDate, selectedUserId);
-  }, [fetchSales, selectedDate, selectedUserId]);
+    if (viewMode === "SALES") {
+      fetchSales(selectedDate, selectedUserId);
+    } else {
+      fetchDiscardedOrders(selectedDate, selectedUserId);
+    }
+  }, [fetchSales, fetchDiscardedOrders, selectedDate, selectedUserId, viewMode]);
 
   // ✅ Fetch company settings on mount
   const fetchCompanySettings = async () => {
@@ -294,6 +325,7 @@ const SalesHistory = () => {
   };
 
   const formatTime = (date) => format(new Date(date), "HH:mm");
+  const formatDateTime = (date) => format(new Date(date), "dd/MM/yyyy HH:mm");
 
   // Derived: sales filtered by the selected payment method
   const displayedSales = Array.isArray(sales)
@@ -301,6 +333,11 @@ const SalesHistory = () => {
         ? sales
         : sales.filter((s) => (s.paymentMethod || "").toUpperCase() === paymentFilter))
     : [];
+  const displayedDiscardedOrders = Array.isArray(discardedOrders) ? discardedOrders : [];
+  const discardedTotalAmount = displayedDiscardedOrders.reduce(
+    (sum, row) => sum + parseFloat(row.totalAmount || 0),
+    0
+  );
 
   // Reset selection whenever the underlying list / filters change
   useEffect(() => {
@@ -497,8 +534,8 @@ const SalesHistory = () => {
             <div className="d-flex justify-content-between align-items-center mb-3" style={{ flexShrink: 0 }}>
               <h6 className="mb-0" style={{ color: '#ffffff' }}>
               <i className="bi bi-list-ul me-2"></i>
-              Sales Transactions
-              {paymentFilter !== "ALL" && (
+              {viewMode === "SALES" ? "Sales Transactions" : "Discarded Orders"}
+              {viewMode === "SALES" && paymentFilter !== "ALL" && (
                 <span className="ms-2 badge rounded-pill px-3 py-2 fw-semibold" style={{ backgroundColor: '#3a3a3a', color: '#ffffff', fontSize: '0.75rem' }}>
                   <i className={`bi ${paymentFilter === 'CASH' ? 'bi-cash' : 'bi-credit-card'} me-1`}></i>
                   {paymentFilter}
@@ -506,7 +543,7 @@ const SalesHistory = () => {
               )}
             </h6>
               <div className="d-flex align-items-center gap-3">
-                {isAdminUser && selectedSaleIds.length > 0 && (
+                {viewMode === "SALES" && isAdminUser && selectedSaleIds.length > 0 && (
                   <Button
                     onClick={openBulkDeleteDialog}
                     disabled={bulkDeleting}
@@ -521,6 +558,30 @@ const SalesHistory = () => {
                     Delete Selected ({selectedSaleIds.length})
                   </Button>
                 )}
+                <div className="btn-group" role="group">
+                  <Button
+                    size="sm"
+                    onClick={() => setViewMode("SALES")}
+                    style={{
+                      backgroundColor: viewMode === "SALES" ? '#3a3a3a' : '#1a1a1a',
+                      border: '1px solid #ffffff',
+                      color: '#ffffff'
+                    }}
+                  >
+                    Sales
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => setViewMode("DISCARDED")}
+                    style={{
+                      backgroundColor: viewMode === "DISCARDED" ? '#3a3a3a' : '#1a1a1a',
+                      border: '1px solid #ffffff',
+                      color: '#ffffff'
+                    }}
+                  >
+                    Discarded
+                  </Button>
+                </div>
                 <small style={{ color: '#aaaaaa' }}>
                   <i className="bi bi-calendar3 me-1"></i>
                   {formatDate(selectedDate)}
@@ -553,7 +614,7 @@ const SalesHistory = () => {
               <div className="d-flex justify-content-center align-items-center" style={{ height: '100%', minHeight: '200px' }}>
                 <Spinner animation="border" style={{ color: '#ffffff' }} />
               </div>
-            ) : displayedSales.length === 0 ? (
+            ) : viewMode === "SALES" && displayedSales.length === 0 ? (
               <div className="d-flex flex-column justify-content-center align-items-center text-center py-5" style={{ height: '100%', minHeight: '200px', color: '#ffffff' }}>
                 <i className="bi bi-inbox" style={{ fontSize: '4rem', color: '#aaaaaa' }}></i>
                 <h5 className="mt-3 mb-2" style={{ color: '#aaaaaa' }}>No Sales Found</h5>
@@ -563,6 +624,60 @@ const SalesHistory = () => {
                     : `No ${paymentFilter === 'CASH' ? 'cash' : 'card'} transactions for the selected date and user.`}
                 </p>
               </div>
+            ) : viewMode === "DISCARDED" && displayedDiscardedOrders.length === 0 ? (
+              <div className="d-flex flex-column justify-content-center align-items-center text-center py-5" style={{ height: '100%', minHeight: '200px', color: '#ffffff' }}>
+                <i className="bi bi-archive" style={{ fontSize: '4rem', color: '#aaaaaa' }}></i>
+                <h5 className="mt-3 mb-2" style={{ color: '#aaaaaa' }}>No Discarded Orders</h5>
+                <p className="mb-0" style={{ color: '#aaaaaa' }}>
+                  No deleted or cleared orders found for the selected date and user.
+                </p>
+              </div>
+            ) : viewMode === "DISCARDED" ? (
+              <>
+                <div className="mb-3 d-flex justify-content-between align-items-center">
+                  <small style={{ color: '#aaaaaa' }}>
+                    Records: {displayedDiscardedOrders.length}
+                  </small>
+                  <small style={{ color: '#ffffff', fontWeight: 600 }}>
+                    Total Discarded Amount: €{discardedTotalAmount.toFixed(2)}
+                  </small>
+                </div>
+                <Table hover className="mb-0">
+                  <thead
+                    style={{
+                      backgroundColor: '#2a2a2a',
+                      color: '#ffffff',
+                      position: 'sticky',
+                      top: 0,
+                      zIndex: 2,
+                      boxShadow: 'inset 0 -1px 0 #333333'
+                    }}
+                  >
+                    <tr>
+                      <th className="border-0 py-3 px-4 fw-semibold" style={{ color: '#ffffff' }}>#</th>
+                      <th className="border-0 py-3 px-4 fw-semibold" style={{ color: '#ffffff' }}>Time</th>
+                      <th className="border-0 py-3 px-4 fw-semibold" style={{ color: '#ffffff' }}>Order</th>
+                      <th className="border-0 py-3 px-4 fw-semibold" style={{ color: '#ffffff' }}>Action</th>
+                      <th className="border-0 py-3 px-4 fw-semibold text-center" style={{ color: '#ffffff' }}>Items</th>
+                      <th className="border-0 py-3 px-4 fw-semibold" style={{ color: '#ffffff' }}>Type</th>
+                      <th className="border-0 py-3 px-4 fw-semibold text-end" style={{ color: '#ffffff' }}>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {displayedDiscardedOrders.map((row, index) => (
+                      <tr key={row.id} className="border-bottom" style={{ backgroundColor: '#2a2a2a', color: '#ffffff' }}>
+                        <td className="py-3 px-4">{index + 1}</td>
+                        <td className="py-3 px-4">{formatDateTime(row.discardedAt)}</td>
+                        <td className="py-3 px-4">#{row.displayOrderNo || row.kitchenOrderId}</td>
+                        <td className="py-3 px-4">{row.actionType}</td>
+                        <td className="py-3 px-4 text-center">{row.itemCount || 0}</td>
+                        <td className="py-3 px-4">{row.orderType === 'EAT_IN' ? 'Eat In' : 'Takeaway'}</td>
+                        <td className="py-3 px-4 text-end fw-bold">€{parseFloat(row.totalAmount || 0).toFixed(2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </>
             ) : (
             <Table hover className="mb-0">
               <thead

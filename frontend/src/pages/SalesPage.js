@@ -568,7 +568,7 @@ const SalesPage = () => {
 
   const handleDeleteKitchenOrder = async (order) => {
     try {
-      await kitchenOrdersAPI.delete(order.id);
+      await kitchenOrdersAPI.delete(order.id, 'DELETE', user?.id);
       setKitchenOrderToDelete(null);
       removeOpenOrder(order.id);
       setSuccess(`Order ${order.displayOrderNo} deleted`);
@@ -592,7 +592,7 @@ const SalesPage = () => {
     const label = clearOrdersSection === 'EAT_IN' ? 'eat in' : 'takeaway';
     try {
       setLoading(true);
-      await Promise.all(toClear.map((order) => kitchenOrdersAPI.delete(order.id)));
+      await kitchenOrdersAPI.clearByType(clearOrdersSection, user?.id);
       const clearedIds = new Set(toClear.map((order) => order.id));
       setOpenOrders((current) => current.filter((order) => !clearedIds.has(order.id)));
       setClearOrdersSection(null);

@@ -1,20 +1,24 @@
 package com.picknpay.service;
 
 import com.picknpay.dto.KitchenOrderDTO;
+import com.picknpay.dto.KitchenOrderDiscardLogDTO;
 import com.picknpay.dto.KitchenOrderItemDTO;
 import com.picknpay.dto.KitchenOrderPayDTO;
 import com.picknpay.dto.SaleDTO;
 import com.picknpay.dto.SaleItemDTO;
-import com.picknpay.entity.Item;
+import com.picknpay.entity.KitchenOrderDiscardAction;
+import com.picknpay.entity.KitchenOrderDiscardLog;
 import com.picknpay.entity.KitchenOrder;
 import com.picknpay.entity.KitchenOrderItem;
 import com.picknpay.entity.KitchenOrderStatus;
 import com.picknpay.entity.KitchenOrderType;
-import com.picknpay.entity.User;
+import com.picknpay.repository.KitchenOrderDiscardLogRepository;
 import com.picknpay.repository.ItemRepository;
 import com.picknpay.repository.KitchenOrderRepository;
 import com.picknpay.repository.OrderTicketCounterRepository;
 import com.picknpay.repository.UserRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,7 +26,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -43,6 +49,12 @@ public class KitchenOrderService {
 
     @Autowired
     private SaleService saleService;
+
+    @Autowired
+    private KitchenOrderDiscardLogRepository kitchenOrderDiscardLogRepository;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     public KitchenOrderDTO create(KitchenOrderDTO dto) {
         KitchenOrder order = new KitchenOrder();
@@ -132,13 +144,90 @@ public class KitchenOrderService {
         return saved;
     }
 
-    public void deleteUnpaid(Long id) {
+    public void deleteUnpaid(Long id, KitchenOrderDiscardAction actionType, Long performedByUserId) {
         KitchenOrder order = kitchenOrderRepository.lockById(id)
                 .orElseThrow(() -> new RuntimeException("Kitchen order not found: " + id));
         if (order.getStatus() == KitchenOrderStatus.PAID) {
             throw new RuntimeException("Paid orders cannot be deleted");
         }
+        recordDiscard(order, actionType != null ? actionType : KitchenOrderDiscardAction.DELETE, performedByUserId);
         kitchenOrderRepository.delete(order);
+    }
+
+    public int clearUnpaidByType(KitchenOrderType orderType, Long performedByUserId) {
+        List<KitchenOrder> orders = kitchenOrderRepository.findByOrderTypeAndStatusNotOrderByCreatedAtAscDisplayOrderNoAsc(
+                orderType, KitchenOrderStatus.PAID);
+        if (orders.isEmpty()) {
+            return 0;
+        }
+        orders.forEach(order -> recordDiscard(order, KitchenOrderDiscardAction.CLEAR, performedByUserId));
+        kitchenOrderRepository.deleteAll(orders);
+        return orders.size();
+    }
+
+    public List<KitchenOrderDiscardLogDTO> listDiscarded(LocalDateTime startDate, LocalDateTime endDate, Long performedByUserId) {
+        List<KitchenOrderDiscardLog> logs;
+        if (performedByUserId != null) {
+            logs = kitchenOrderDiscardLogRepository.findByPerformedByUserIdAndDiscardedAtBetweenOrderByDiscardedAtDesc(
+                    performedByUserId, startDate, endDate);
+        } else {
+            logs = kitchenOrderDiscardLogRepository.findByDiscardedAtBetweenOrderByDiscardedAtDesc(startDate, endDate);
+        }
+        return logs.stream().map(this::toDiscardDto).collect(Collectors.toList());
+    }
+
+    private void recordDiscard(KitchenOrder order, KitchenOrderDiscardAction actionType, Long performedByUserId) {
+        KitchenOrderDiscardLog log = new KitchenOrderDiscardLog();
+        log.setKitchenOrderId(order.getId());
+        log.setDisplayOrderNo(order.getDisplayOrderNo());
+        log.setActionType(actionType);
+        log.setOrderType(order.getOrderType() != null ? order.getOrderType() : KitchenOrderType.TAKEAWAY);
+        log.setTotalAmount(order.getTotalAmount() != null ? order.getTotalAmount() : BigDecimal.ZERO);
+        log.setItemCount(order.getItems() != null ? order.getItems().stream().mapToInt(KitchenOrderItem::getQuantity).sum() : 0);
+        log.setPerformedByUserId(performedByUserId);
+        log.setDiscardedAt(LocalDateTime.now());
+        log.setOrderSnapshotJson(buildSnapshot(order));
+        kitchenOrderDiscardLogRepository.save(log);
+    }
+
+    private String buildSnapshot(KitchenOrder order) {
+        Map<String, Object> snapshot = new HashMap<>();
+        snapshot.put("kitchenOrderId", order.getId());
+        snapshot.put("displayOrderNo", order.getDisplayOrderNo());
+        snapshot.put("orderType", order.getOrderType() != null ? order.getOrderType().name() : KitchenOrderType.TAKEAWAY.name());
+        snapshot.put("totalAmount", order.getTotalAmount());
+        snapshot.put("createdAt", order.getCreatedAt());
+        snapshot.put("items", order.getItems().stream().map(line -> {
+            Map<String, Object> item = new HashMap<>();
+            item.put("itemId", line.getItem() != null ? line.getItem().getId() : null);
+            item.put("itemName", line.getItemName());
+            item.put("itemBarcode", line.getItemBarcode());
+            item.put("quantity", line.getQuantity());
+            item.put("unitPrice", line.getUnitPrice());
+            item.put("totalPrice", line.getTotalPrice());
+            item.put("vatRate", line.getVatRate());
+            return item;
+        }).collect(Collectors.toList()));
+        try {
+            return objectMapper.writeValueAsString(snapshot);
+        } catch (JsonProcessingException e) {
+            return "{\"error\":\"snapshot_serialize_failed\"}";
+        }
+    }
+
+    private KitchenOrderDiscardLogDTO toDiscardDto(KitchenOrderDiscardLog log) {
+        KitchenOrderDiscardLogDTO dto = new KitchenOrderDiscardLogDTO();
+        dto.setId(log.getId());
+        dto.setKitchenOrderId(log.getKitchenOrderId());
+        dto.setDisplayOrderNo(log.getDisplayOrderNo());
+        dto.setActionType(log.getActionType());
+        dto.setOrderType(log.getOrderType());
+        dto.setTotalAmount(log.getTotalAmount());
+        dto.setItemCount(log.getItemCount());
+        dto.setPerformedByUserId(log.getPerformedByUserId());
+        dto.setOrderSnapshotJson(log.getOrderSnapshotJson());
+        dto.setDiscardedAt(log.getDiscardedAt());
+        return dto;
     }
 
     private void applyItems(KitchenOrder order, KitchenOrderDTO dto) {

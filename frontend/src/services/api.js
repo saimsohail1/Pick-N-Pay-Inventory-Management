@@ -93,7 +93,23 @@ export const kitchenOrdersAPI = {
   markPrepared: (id) => api.patch(`/kitchen-orders/${id}/prepared`),
   update: (id, order) => api.put(`/kitchen-orders/${id}`, order),
   pay: (id, payment) => api.post(`/kitchen-orders/${id}/pay`, payment),
-  delete: (id) => api.delete(`/kitchen-orders/${id}`),
+  delete: (id, action = 'DELETE', performedByUserId = null) => {
+    const params = new URLSearchParams();
+    if (action) params.append('action', action);
+    if (performedByUserId != null) params.append('performedByUserId', performedByUserId);
+    return api.delete(`/kitchen-orders/${id}?${params.toString()}`);
+  },
+  clearByType: (orderType, performedByUserId = null) => {
+    const params = new URLSearchParams();
+    if (performedByUserId != null) params.append('performedByUserId', performedByUserId);
+    const qs = params.toString();
+    return api.delete(`/kitchen-orders/clear/${orderType}${qs ? `?${qs}` : ''}`);
+  },
+  getDiscarded: (startDate, endDate, performedByUserId = null) => {
+    const params = new URLSearchParams({ startDate, endDate });
+    if (performedByUserId != null && performedByUserId !== '') params.append('performedByUserId', performedByUserId);
+    return api.get(`/kitchen-orders/discarded?${params.toString()}`);
+  },
 };
 
 // Company Settings API

@@ -2,6 +2,7 @@ package com.picknpay.controller;
 
 import com.picknpay.dto.SaleDTO;
 import com.picknpay.dto.DailyReportDTO;
+import com.picknpay.entity.PaymentMethod;
 import com.picknpay.service.SaleService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @RestController
@@ -141,6 +143,22 @@ public class SaleController {
         }
     }
     
+    @PatchMapping("/{id}/payment-method")
+    public ResponseEntity<?> updatePaymentMethod(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        try {
+            String raw = body != null ? body.get("paymentMethod") : null;
+            if (raw == null || raw.isBlank()) {
+                return ResponseEntity.badRequest().body("Payment method is required");
+            }
+            PaymentMethod method = PaymentMethod.valueOf(raw.trim().toUpperCase());
+            return ResponseEntity.ok(saleService.updatePaymentMethod(id, method));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body("Payment method must be CASH or CARD");
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body("Error updating payment method: " + e.getMessage());
+        }
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<?> deleteSale(@PathVariable Long id) {
         try {

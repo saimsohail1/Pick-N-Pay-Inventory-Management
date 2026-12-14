@@ -732,6 +732,24 @@ public class SaleService {
         return report;
     }
     
+    /**
+     * Corrects how a past sale was paid (e.g. rung up as cash but actually paid by card).
+     * Only the payment method changes: items, VAT, totals and stock are left untouched.
+     * Switching away from a split payment removes its cash/card split rows.
+     */
+    public SaleDTO updatePaymentMethod(Long id, PaymentMethod paymentMethod) {
+        if (paymentMethod != PaymentMethod.CASH && paymentMethod != PaymentMethod.CARD) {
+            throw new RuntimeException("Payment method must be CASH or CARD");
+        }
+        Sale sale = saleRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Sale not found with id: " + id));
+
+        sale.getSalePayments().clear();
+        sale.setPaymentMethod(paymentMethod);
+
+        return convertToDTO(saleRepository.save(sale));
+    }
+
     public SaleDTO updateSale(Long id, SaleDTO saleDTO) {
         Sale existingSale = saleRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Sale not found with id: " + id));

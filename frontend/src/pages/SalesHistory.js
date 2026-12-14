@@ -30,6 +30,8 @@ const SalesHistory = () => {
   const [saleToDelete, setSaleToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [removingItem, setRemovingItem] = useState(false);
+  const [changingPayment, setChangingPayment] = useState(false);
+  const [paymentChangeError, setPaymentChangeError] = useState(null);
   const [companySettings, setCompanySettings] = useState({ companyName: "ADAMS GREEN", address: '' });
 
   // Payment method filter: "ALL" | "CASH" | "CARD"
@@ -219,6 +221,7 @@ const SalesHistory = () => {
   };
 
   const cancelEditSale = () => {
+    setPaymentChangeError(null);
     setSaleToEdit(null);
     setEditDialogOpen(false);
   };
@@ -268,6 +271,27 @@ const SalesHistory = () => {
       setError("Failed to remove item");
     } finally {
       setRemovingItem(false);
+    }
+  };
+
+  const handleChangePaymentMethod = async (method) => {
+    if (!saleToEdit || changingPayment) return;
+    if ((saleToEdit.paymentMethod || "").toUpperCase() === method) return;
+
+    setChangingPayment(true);
+    setPaymentChangeError(null);
+    try {
+      const response = await salesAPI.updatePaymentMethod(saleToEdit.id, method);
+      const updated = response.data || {};
+      setSaleToEdit((current) => current && current.id === saleToEdit.id
+        ? { ...current, paymentMethod: updated.paymentMethod || method, paymentSplits: updated.paymentSplits || [] }
+        : current);
+      await fetchSales(selectedDate, selectedUserId);
+    } catch (err) {
+      console.error("Change payment method failed", err);
+      setPaymentChangeError(typeof err.response?.data === "string" ? err.response.data : "Failed to change payment method");
+    } finally {
+      setChangingPayment(false);
     }
   };
 
@@ -844,7 +868,47 @@ const SalesHistory = () => {
                     <i className="bi bi-credit-card me-2" style={{ color: '#ffffff' }}></i>
                     <strong style={{ color: '#ffffff' }}>Payment Method:</strong>
                   </div>
-                  <p className="ms-4 mb-0" style={{ color: '#ffffff' }}>{saleToEdit.paymentMethod}</p>
+                  <div className="ms-4 d-flex gap-2">
+                    {["CASH", "CARD"].map((method) => {
+                      const active = (saleToEdit.paymentMethod || "").toUpperCase() === method;
+                      return (
+                        <Button
+                          key={method}
+                          onClick={() => handleChangePaymentMethod(method)}
+                          disabled={changingPayment}
+                          style={{
+                            minWidth: '90px',
+                            height: '48px',
+                            fontWeight: 600,
+                            backgroundColor: active ? '#ffffff' : '#3a3a3a',
+                            color: active ? '#1a1a1a' : '#ffffff',
+                            border: '1px solid #ffffff'
+                          }}
+                          title={active ? `Paid by ${method.toLowerCase()}` : `Change to ${method.toLowerCase()}`}
+                        >
+                          <i className={`bi ${method === 'CASH' ? 'bi-cash' : 'bi-credit-card'} me-1`}></i>
+                          {method === 'CASH' ? 'Cash' : 'Card'}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  {(saleToEdit.paymentMethod || "").toUpperCase() === "SPLIT" && (
+                    <small className="ms-4 d-block mt-2" style={{ color: '#aaaaaa' }}>
+                      Split payment
+                      {Array.isArray(saleToEdit.paymentSplits) && saleToEdit.paymentSplits.length > 0 && (
+                        <> ({saleToEdit.paymentSplits.map((p) => `${p.paymentMethod} €${parseFloat(p.amount || 0).toFixed(2)}`).join(' / ')})</>
+                      )}
+                      . Choosing Cash or Card moves the whole sale to that method.
+                    </small>
+                  )}
+                  {changingPayment && (
+                    <small className="ms-4 d-block mt-2" style={{ color: '#aaaaaa' }}>
+                      <Spinner animation="border" size="sm" className="me-1" /> Saving…
+                    </small>
+                  )}
+                  {paymentChangeError && (
+                    <small className="ms-4 d-block mt-2" style={{ color: '#ff6b6b' }}>{paymentChangeError}</small>
+                  )}
                 </div>
                 <div className="col-md-4">
                   <div className="d-flex align-items-center mb-2">

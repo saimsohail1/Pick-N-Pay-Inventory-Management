@@ -82,6 +82,8 @@ export const salesAPI = {
   getSalesByDateRangeForAdmin: (startDate, endDate) =>
     api.get(`/sales/admin/date-range?startDate=${startDate}&endDate=${endDate}`),
   update: (id, sale) => api.put(`/sales/${id}`, sale),
+  updatePaymentMethod: (id, paymentMethod) =>
+    api.patch(`/sales/${id}/payment-method`, { paymentMethod }),
   delete: (id) => api.delete(`/sales/${id}`),
 };
 

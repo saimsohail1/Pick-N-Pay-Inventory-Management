@@ -139,14 +139,21 @@ const SalesHistory = () => {
     }
   }, [isAdminUser, user?.id]);
 
+  // Discarded orders are for admins only; keep everyone else on Sales.
+  useEffect(() => {
+    if (!isAdminUser && viewMode !== "SALES") {
+      setViewMode("SALES");
+    }
+  }, [isAdminUser, viewMode]);
+
   // ✅ Fetch sales when filters change
   useEffect(() => {
-    if (viewMode === "SALES") {
+    if (viewMode === "SALES" || !isAdminUser) {
       fetchSales(selectedDate, selectedUserId);
     } else {
       fetchDiscardedOrders(selectedDate, selectedUserId);
     }
-  }, [fetchSales, fetchDiscardedOrders, selectedDate, selectedUserId, viewMode]);
+  }, [fetchSales, fetchDiscardedOrders, selectedDate, selectedUserId, viewMode, isAdminUser]);
 
   // ✅ Fetch company settings on mount
   const fetchCompanySettings = async () => {
@@ -248,7 +255,7 @@ const SalesHistory = () => {
   };
 
   const handleRemoveItem = async (saleId, itemId) => {
-    if (!saleToEdit || saleToEdit.id !== saleId) return;
+    if (!isAdminUser || !saleToEdit || saleToEdit.id !== saleId) return;
     
     setRemovingItem(true);
     try {
@@ -582,6 +589,7 @@ const SalesHistory = () => {
                     Delete Selected ({selectedSaleIds.length})
                   </Button>
                 )}
+                {isAdminUser && (
                 <div className="btn-group" role="group">
                   <Button
                     size="sm"
@@ -606,6 +614,7 @@ const SalesHistory = () => {
                     Discarded
                   </Button>
                 </div>
+                )}
                 <small style={{ color: '#aaaaaa' }}>
                   <i className="bi bi-calendar3 me-1"></i>
                   {formatDate(selectedDate)}
@@ -775,26 +784,24 @@ const SalesHistory = () => {
                     </td>
                     <td className="py-3 px-4 text-center">
                       <div className="btn-group" role="group">
-                        {isAdminUser && (
-                          <Button 
-                            onClick={() => handleEditSale(sale)}
-                            className="me-1"
-                            style={{ 
-                              width: '60px',
-                              height: '60px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              padding: '0',
-                              backgroundColor: '#3a3a3a',
-                              border: '1px solid #ffffff',
-                              color: '#ffffff'
-                            }}
-                            title="Edit Sale"
-                          >
-                            <i className="bi bi-pencil" style={{ fontSize: '20px' }}></i>
-                          </Button>
-                        )}
+                        <Button 
+                          onClick={() => handleEditSale(sale)}
+                          className="me-1"
+                          style={{ 
+                            width: '60px',
+                            height: '60px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '0',
+                            backgroundColor: '#3a3a3a',
+                            border: '1px solid #ffffff',
+                            color: '#ffffff'
+                          }}
+                          title="Edit Sale"
+                        >
+                          <i className="bi bi-pencil" style={{ fontSize: '20px' }}></i>
+                        </Button>
                         <Button 
                           onClick={() => handlePrintSale(sale)}
                           className="me-1"
@@ -943,10 +950,12 @@ const SalesHistory = () => {
                         <i className="bi bi-currency-euro me-1"></i>
                         Total
                       </th>
-                      <th className="border-0 py-3 px-4 fw-semibold text-center" style={{ color: '#ffffff' }}>
-                        <i className="bi bi-gear me-1"></i>
-                        Action
-                      </th>
+                      {isAdminUser && (
+                        <th className="border-0 py-3 px-4 fw-semibold text-center" style={{ color: '#ffffff' }}>
+                          <i className="bi bi-gear me-1"></i>
+                          Action
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -969,33 +978,35 @@ const SalesHistory = () => {
                         <td className="py-3 px-4">
                           <span className="fw-bold" style={{ color: '#ffffff' }}>€{parseFloat(item.totalPrice || 0).toFixed(2)}</span>
                         </td>
-                        <td className="py-3 px-4 text-center">
-                          <Button
-                            size="sm"
-                            onClick={() => handleRemoveItem(saleToEdit.id, item.id)}
-                            disabled={removingItem}
-                            style={{ 
-                              borderRadius: '8px',
-                              borderWidth: '2px',
-                              width: '40px',
-                              height: '40px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              padding: '0',
-                              backgroundColor: '#3a3a3a',
-                              border: '1px solid #ffffff',
-                              color: '#ffffff'
-                            }}
-                            title="Remove Item"
-                          >
-                            {removingItem ? (
-                              <Spinner size="sm" />
-                            ) : (
-                              <i className="bi bi-trash" style={{ fontSize: '14px' }}></i>
-                            )}
-                          </Button>
-                        </td>
+                        {isAdminUser && (
+                          <td className="py-3 px-4 text-center">
+                            <Button
+                              size="sm"
+                              onClick={() => handleRemoveItem(saleToEdit.id, item.id)}
+                              disabled={removingItem}
+                              style={{ 
+                                borderRadius: '8px',
+                                borderWidth: '2px',
+                                width: '40px',
+                                height: '40px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                padding: '0',
+                                backgroundColor: '#3a3a3a',
+                                border: '1px solid #ffffff',
+                                color: '#ffffff'
+                              }}
+                              title="Remove Item"
+                            >
+                              {removingItem ? (
+                                <Spinner size="sm" />
+                              ) : (
+                                <i className="bi bi-trash" style={{ fontSize: '14px' }}></i>
+                              )}
+                            </Button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>

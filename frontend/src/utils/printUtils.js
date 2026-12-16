@@ -12,7 +12,7 @@
  * @param {string} cashierName - Optional cashier name (overrides sale.user?.username)
  * @param {string} vatNumber - Optional VAT number
  */
-export const printReceiptRaw = async (sale, companyName = "ADAMS GREEN", companyAddress = '', printerName = null, cashierName = null, vatNumber = null, phone = null, website = null, eircode = null) => {
+export const printReceiptRaw = async (sale, companyName = "Inventory System", companyAddress = '', printerName = null, cashierName = null, vatNumber = null, phone = null, website = null, eircode = null) => {
   // Always use directPrint (browser's window.print) - this is what worked in the original version
   // The IPC handler is just a passthrough, so we use the browser's native printing
   console.log('🖨️ Printing receipt using browser print (window.print)');
@@ -167,7 +167,7 @@ export const printWithElectron = (content, title = 'Print Document') => {
  * @param {string} vatNumber - Optional VAT number
  * @returns {string} HTML content
  */
-export const createReceiptHTML = (sale, companyName = "ADAMS GREEN", companyAddress = '', cashierName = null, vatNumber = null, phone = null, website = null, eircode = null) => {
+export const createReceiptHTML = (sale, companyName = "Inventory System", companyAddress = '', cashierName = null, vatNumber = null, phone = null, website = null, eircode = null) => {
   // Helper function to format date as DD/MM/YYYY
   const formatReceiptDate = (dateStr) => {
     if (!dateStr) return '';
@@ -381,7 +381,7 @@ export const createReceiptHTML = (sale, companyName = "ADAMS GREEN", companyAddr
  * @param {string} startDate - Report start date
  * @returns {string} HTML content
  */
-export const createZReportHTML = (reportData, companyName = "ADAMS GREEN", startDate, companyAddress = '', companyPhone = '', vatNumber = '', website = '', eircode = '') => {
+export const createZReportHTML = (reportData, companyName = "Inventory System", startDate, companyAddress = '', companyPhone = '', vatNumber = '', website = '', eircode = '') => {
   // Format date as DD/MM/YYYY or handle date range string
   const formatDate = (dateStr) => {
     if (!dateStr) return '';
@@ -750,7 +750,7 @@ export const createZReportHTML = (reportData, companyName = "ADAMS GREEN", start
  * @param {string} dateRange - Date range
  * @returns {string} HTML content
  */
-export const createSalesHistoryHTML = (sales, companyName = "ADAMS GREEN", dateRange = '', vatNumber = '', companyAddress = '', companyPhone = '', website = '', eircode = '') => {
+export const createSalesHistoryHTML = (sales, companyName = "Inventory System", dateRange = '', vatNumber = '', companyAddress = '', companyPhone = '', website = '', eircode = '') => {
   const totalAmount = sales.reduce((sum, sale) => sum + parseFloat(sale.totalAmount || 0), 0);
   
   return `

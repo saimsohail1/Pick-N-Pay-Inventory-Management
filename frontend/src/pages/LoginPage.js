@@ -50,12 +50,44 @@ const LoginPage = () => {
     }
   };
 
+  // Send a window command to Electron. Returns false when not running in Electron.
+  const sendElectron = (channel) => {
+    if (window && window.require) {
+      try {
+        const { ipcRenderer } = window.require('electron');
+        ipcRenderer.send(channel);
+        return true;
+      } catch (error) {
+        console.error(`Error sending ${channel}:`, error);
+      }
+    }
+    if (window.electron && window.electron.ipcRenderer) {
+      window.electron.ipcRenderer.send(channel);
+      return true;
+    }
+    return false;
+  };
+
+  const handleMinimizeApp = () => {
+    sendElectron('app-minimize');
+  };
+
+  const handleToggleFullscreen = () => {
+    sendElectron('toggle-fullscreen');
+  };
+
   const handleCloseApp = () => {
-    if (window.electron?.ipcRenderer) {
-      window.electron.ipcRenderer.send('app-closing');
-    } else if (window.close) {
+    if (!sendElectron('app-closing') && window.close) {
       window.close();
     }
+  };
+
+  const windowButtonStyle = {
+    borderRadius: 'var(--radius-lg)',
+    padding: '0.75rem 1.25rem',
+    fontWeight: '500',
+    background: '#3a3a3a',
+    color: 'white'
   };
 
   return (
@@ -65,33 +97,40 @@ const LoginPage = () => {
       borderBottom: '2px solid #22c55e',
       position: 'relative'
     }}>
-      {/* Close Button - Top Right */}
-      <div style={{
+      {/* Window buttons - Top Right (minimize, big/small screen, close) */}
+      <div className="d-flex align-items-center" style={{
         position: 'absolute',
         top: '1rem',
         right: '1rem',
         zIndex: 1000
       }}>
-        <i 
-          className="bi bi-power fs-4 text-white" 
-          style={{ 
-            cursor: 'pointer',
-            padding: '0.5rem',
-            borderRadius: '50%',
-            backgroundColor: 'rgba(0, 0, 0, 0.2)',
-            transition: 'all 0.2s ease'
-          }}
-          onMouseEnter={(e) => {
-            e.target.style.backgroundColor = 'rgba(0, 0, 0, 0.4)';
-            e.target.style.transform = 'scale(1.1)';
-          }}
-          onMouseLeave={(e) => {
-            e.target.style.backgroundColor = 'rgba(0, 0, 0, 0.2)';
-            e.target.style.transform = 'scale(1)';
-          }}
+        <button
+          type="button"
+          className="btn btn-outline-light d-flex align-items-center hover-lift btn-3d-nav"
+          onClick={handleMinimizeApp}
+          style={windowButtonStyle}
+          title="Minimize Application"
+        >
+          <i className="bi bi-dash-lg" style={{ fontSize: '1.25rem' }}></i>
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline-light d-flex align-items-center hover-lift btn-3d-nav ms-3"
+          onClick={handleToggleFullscreen}
+          style={windowButtonStyle}
+          title="Toggle Fullscreen"
+        >
+          <i className="bi bi-fullscreen" style={{ fontSize: '1.25rem' }}></i>
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline-light d-flex align-items-center hover-lift btn-3d-nav ms-3"
           onClick={handleCloseApp}
+          style={windowButtonStyle}
           title="Close Application"
-        ></i>
+        >
+          <i className="bi bi-power" style={{ fontSize: '1.25rem' }}></i>
+        </button>
       </div>
 
       {/* Background Pattern */}

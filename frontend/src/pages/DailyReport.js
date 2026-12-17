@@ -231,12 +231,8 @@ const DailyReport = () => {
   const fetchUsers = async () => {
     try {
       const response = await usersAPI.getAll();
+      // Leave the selection on "All Users" by default.
       setUsers(response.data);
-      // Set admin user as default selection
-      const adminUser = response.data.find(u => u.role === 'ADMIN');
-      if (adminUser) {
-        setSelectedUserId(adminUser.id);
-      }
     } catch (err) {
       console.error('Failed to fetch users:', err);
     }

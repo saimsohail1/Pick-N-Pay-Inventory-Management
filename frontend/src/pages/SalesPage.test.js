@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import SalesPage from './SalesPage';
-import { itemsAPI, salesAPI } from '../services/api';
+import { categoriesAPI, itemsAPI, salesAPI } from '../services/api';
 
 // The real page, with the backend, login, camera scanner and printer replaced.
 jest.mock('../services/api', () => ({
@@ -65,13 +65,18 @@ const typeInSearch = async (user, barcodeBox, text) => {
   return search;
 };
 
-/** Pays by card through the checkout and notes dialogs; returns the sale sent to the backend. */
+/** Pays by card from the checkout dialog; returns the sale sent to the backend. */
 const payByCard = async (user) => {
   await user.click(screen.getByRole('button', { name: /^Checkout$/ }));
   await user.click(await screen.findByRole('button', { name: /^CARD €/ }));
-  await user.click(await screen.findByRole('button', { name: /Complete Sale/ }));
   await waitFor(() => expect(salesAPI.create).toHaveBeenCalledTimes(1));
   return salesAPI.create.mock.calls[0][0];
+};
+
+const addManualSale = async (user, amount) => {
+  await user.click(screen.getByRole('button', { name: /Manual Sales/ }));
+  await user.type(screen.getByPlaceholderText('0.00'), amount);
+  await user.click(screen.getByRole('button', { name: /Add to Cart/ }));
 };
 
 describe('Sales page barcode box', () => {
@@ -198,7 +203,7 @@ describe('Sales page item search', () => {
 });
 
 describe('Sales page card payment', () => {
-  it('records one sale even if Complete Sale is tapped twice', async () => {
+  it('records one sale even if CARD is tapped twice', async () => {
     let finish;
     salesAPI.create.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     const { user, barcode } = renderTill();
@@ -206,9 +211,7 @@ describe('Sales page card payment', () => {
     await screen.findAllByText('Lost Mary Pineapple');
 
     await user.click(screen.getByRole('button', { name: /^Checkout$/ }));
-    await user.click(await screen.findByRole('button', { name: /^CARD €/ }));
-    const complete = await screen.findByRole('button', { name: /Complete Sale/ });
-    await user.dblClick(complete);
+    await user.dblClick(await screen.findByRole('button', { name: /^CARD €/ }));
 
     finish({ data: { id: 900 } });
     expect(await screen.findByText('Card payment completed successfully!')).toBeInTheDocument();
@@ -229,5 +232,76 @@ describe('Sales page card payment', () => {
     const sale = await payByCard(user);
     expect(sale.saleItems).toEqual([expect.objectContaining({ itemId: 1, quantity: 1 })]);
     expect(await screen.findByText('Card payment completed successfully!')).toBeInTheDocument();
+  });
+});
+
+describe('Sales page "Complete Sale" step', () => {
+  it('saves a scanned-item card sale straight away, without the Sale Notes step', async () => {
+    const { user, barcode } = renderTill();
+    await scan(user, barcode, '6932570153715');
+    await screen.findAllByText('Lost Mary Pineapple');
+
+    await payByCard(user);
+
+    expect(screen.queryByRole('button', { name: /Complete Sale/ })).not.toBeInTheDocument();
+    expect(await screen.findByText('Card payment completed successfully!')).toBeInTheDocument();
+  });
+
+  it('saves an exact-cash sale straight away', async () => {
+    const { user, barcode } = renderTill();
+    await scan(user, barcode, '5099000000002');
+    await screen.findAllByText('Tayto Cheese & Onion');
+
+    await user.click(screen.getByRole('button', { name: /^Checkout$/ }));
+    await user.click(await screen.findByRole('button', { name: /^CASH €/ }));
+
+    await waitFor(() => expect(salesAPI.create).toHaveBeenCalledTimes(1));
+    expect(salesAPI.create.mock.calls[0][0].paymentMethod).toBe('CASH');
+    expect(screen.queryByRole('button', { name: /Complete Sale/ })).not.toBeInTheDocument();
+  });
+
+  it('saves a quick sale straight away', async () => {
+    categoriesAPI.getAll.mockResolvedValueOnce({ data: [{ id: 1, name: 'Quick Sale', displayOnPos: true }] });
+    const { user } = renderTill();
+    await user.click(await screen.findByRole('button', { name: /Quick Sale/ }));
+    await user.click(await screen.findByRole('button', { name: /^€5\.00$/ }));
+    await screen.findAllByText(/Quick Sale \(€5\.00\)/);
+
+    const sale = await payByCard(user);
+
+    expect(sale.saleItems).toEqual([expect.objectContaining({ itemId: null, unitPrice: 5 })]);
+    expect(screen.queryByRole('button', { name: /Complete Sale/ })).not.toBeInTheDocument();
+  });
+
+  it('still asks for Sale Notes and Complete Sale when the cart has a manual sale', async () => {
+    const { user } = renderTill();
+    await addManualSale(user, '12.50');
+    await screen.findAllByText(/Manual Sale \(€12\.50\)/);
+
+    await user.click(screen.getByRole('button', { name: /^Checkout$/ }));
+    await user.click(await screen.findByRole('button', { name: /^CARD €/ }));
+
+    const complete = await screen.findByRole('button', { name: /Complete Sale/ });
+    expect(salesAPI.create).not.toHaveBeenCalled();
+    await user.type(screen.getByPlaceholderText(/Enter notes for this sale/), 'Phone repair');
+    await user.click(complete);
+
+    await waitFor(() => expect(salesAPI.create).toHaveBeenCalledTimes(1));
+    const sale = salesAPI.create.mock.calls[0][0];
+    expect(sale.notes).toBe('Phone repair');
+    expect(sale.saleItems).toEqual([expect.objectContaining({ itemId: null, unitPrice: 12.5, vatRate: 0 })]);
+  });
+
+  it('asks for Complete Sale when a manual sale is mixed with scanned items', async () => {
+    const { user, barcode } = renderTill();
+    await scan(user, barcode, '6932570153715');
+    await screen.findAllByText('Lost Mary Pineapple');
+    await addManualSale(user, '3');
+
+    await user.click(screen.getByRole('button', { name: /^Checkout$/ }));
+    await user.click(await screen.findByRole('button', { name: /^CARD €/ }));
+
+    expect(await screen.findByRole('button', { name: /Complete Sale/ })).toBeInTheDocument();
+    expect(salesAPI.create).not.toHaveBeenCalled();
   });
 });

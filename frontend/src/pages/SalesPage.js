@@ -681,6 +681,26 @@ const SalesPage = () => {
     return changeNotes;
   };
 
+  // The "Sale Notes / Complete Sale" step is only for sales with a manual sale line.
+  // Scanned items and quick sales are saved as soon as the payment method is chosen.
+  const cartHasManualSale = () =>
+    cart.some((line) => line.itemId == null && (line.itemName || '').startsWith('Manual Sale'));
+
+  const startPayment = (method) => {
+    if (cartHasManualSale()) {
+      setPendingPaymentMethod(method);
+      setNotesVatDialogOpen(true);
+      return;
+    }
+    if (method === 'CASH') {
+      processCashPayment();
+    } else if (method === 'CARD') {
+      processCardPayment();
+    } else if (method === 'SPLIT') {
+      processSplitPayment();
+    }
+  };
+
   const handleConfirmCheckout = async (selectedPaymentMethod) => {
               // Prevent double-click or multiple submissions
               if (paymentInProgressRef.current || loading) {
@@ -705,22 +725,18 @@ const SalesPage = () => {
                   cashPaymentTimeoutRef.current = setTimeout(() => {
                     cashPaymentTimeoutRef.current = null;
                     setCashConfirmDialogOpen(false);
-                    // Show notes/VAT dialog instead of processing payment directly
-                    setPendingPaymentMethod('CASH');
-                    setNotesVatDialogOpen(true);
+                    startPayment('CASH');
                   }, 5000);
                 } else {
-                  // No change due, show notes/VAT dialog
-                  setPendingPaymentMethod('CASH');
-                  setNotesVatDialogOpen(true);
+                  // No change due
+                  startPayment('CASH');
                 }
               } else if (selectedPaymentMethod === 'SPLIT') {
                 // Split payment - show split payment dialog
                 setSplitPaymentDialogOpen(true);
               } else {
-                // Card payment - show notes/VAT dialog
-                setPendingPaymentMethod('CARD');
-                setNotesVatDialogOpen(true);
+                // Card payment
+                startPayment('CARD');
               }
             };
 
@@ -3143,10 +3159,8 @@ const SalesPage = () => {
           <Button
             variant="primary"
             onClick={() => {
-              // Show notes/VAT dialog first, then process split payment
-              setPendingPaymentMethod('SPLIT');
-              setNotesVatDialogOpen(true);
               setSplitPaymentDialogOpen(false);
+              startPayment('SPLIT');
             }}
             disabled={loading || paymentInProgressRef.current || 
               Math.abs(((parseFloat(splitCashAmount || 0) || 0) + (parseFloat(splitCardAmount || 0) || 0)) - (calculateTotal() || 0)) > 0.01}
@@ -3420,9 +3434,7 @@ const SalesPage = () => {
                 cashPaymentTimeoutRef.current = null;
               }
               setCashConfirmDialogOpen(false);
-              // Show notes/VAT dialog instead of processing payment directly
-              setPendingPaymentMethod('CASH');
-              setNotesVatDialogOpen(true);
+              startPayment('CASH');
             }}
             style={{ backgroundColor: '#3a3a3a', border: '1px solid #ffffff', color: '#ffffff' }}
             className="px-5"

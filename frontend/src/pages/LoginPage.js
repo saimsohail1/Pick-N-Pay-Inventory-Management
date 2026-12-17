@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 const LoginPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const { login, isAuthenticated } = useAuth();
@@ -177,7 +178,7 @@ const LoginPage = () => {
                       }}
                       render={({ field }) => (
                         <Form.Control
-                          type="password"
+                          type={showPassword ? "text" : "password"}
                           placeholder="Enter password"
                           {...field}
                           isInvalid={!!errors.password}
@@ -188,6 +189,14 @@ const LoginPage = () => {
                     <Form.Control.Feedback type="invalid">
                       {errors.password && errors.password.message}
                     </Form.Control.Feedback>
+                    <Form.Check
+                      type="checkbox"
+                      id="show-password"
+                      label="Show password"
+                      checked={showPassword}
+                      onChange={(e) => setShowPassword(e.target.checked)}
+                      className="mt-2"
+                    />
                   </Form.Group>
 
                   <div className="d-grid">

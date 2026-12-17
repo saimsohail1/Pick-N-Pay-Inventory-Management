@@ -1,5 +1,5 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
-const { spawn, execFile } = require('child_process');
+const { spawn } = require('child_process');
 const isDev = require('electron-is-dev');
 const path = require('path');
 const fs = require('fs');
@@ -996,29 +996,8 @@ ipcMain.handle('get-serial-ports', async () => {
   return result;
 });
 
-// Name of the Windows scheduled task that runs the backend from PC startup
-// (created by deploy/windows/install-backend-service.bat).
-const BACKEND_TASK_NAME = 'InventorySystemBackend';
-
-/**
- * True when the backend is installed to run on its own from Windows startup.
- * In that case the app must not start a second copy, or stop it on exit.
- */
-function isBackendStartupTaskInstalled() {
-  if (process.platform !== 'win32') return Promise.resolve(false);
-  return new Promise((resolve) => {
-    execFile('schtasks', ['/Query', '/TN', BACKEND_TASK_NAME], { windowsHide: true }, (err) => {
-      resolve(!err);
-    });
-  });
-}
-
-app.whenReady().then(async () => {
-  if (await isBackendStartupTaskInstalled()) {
-    console.log(`ℹ️ Backend runs from Windows startup (task ${BACKEND_TASK_NAME}); not starting another copy`);
-  } else {
-    startBackend();
-  }
+app.whenReady().then(() => {
+  startBackend();
   createWindow();
 });
 

@@ -76,10 +76,27 @@ public class ItemService {
                 .collect(Collectors.toList());
     }
     
+    /** Most results the till search returns at once. */
+    public static final int SEARCH_LIMIT = 25;
+
+    /**
+     * Till search by name or barcode. Blank text returns nothing, so an empty
+     * search box never loads the whole catalogue onto a slow till.
+     */
     public List<ItemDTO> searchItemsByName(String name) {
-        return itemRepository.findByNameContainingIgnoreCase(name).stream()
+        if (name == null || name.isBlank()) {
+            return List.of();
+        }
+        String text = name.trim();
+        String pattern = escapeLike(text.toLowerCase());
+        return itemRepository.searchByNameOrBarcode(pattern, text, PageRequest.of(0, SEARCH_LIMIT)).stream()
                 .map(this::convertToDTO)
                 .collect(Collectors.toList());
+    }
+
+    /** Makes %, _ and \ match themselves in a LIKE pattern that uses \ as its escape character. */
+    static String escapeLike(String text) {
+        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
     
     public List<ItemDTO> getAvailableItems() {

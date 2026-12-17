@@ -43,9 +43,10 @@ export const itemsAPI = {
   getAllPaginated: (page = 0, size = 100, sortBy = 'id', sortDir = 'desc') => 
     api.get(`/items?page=${page}&size=${size}&sortBy=${sortBy}&sortDir=${sortDir}`),
   getById: (id) => api.get(`/items/${id}`),
-  getByBarcode: (barcode) => api.get(`/items/barcode/${barcode}`),
+  // Lookups give up after 10 seconds so a stalled backend can't freeze the till.
+  getByBarcode: (barcode) => api.get(`/items/barcode/${encodeURIComponent(barcode)}`, { timeout: 10000 }),
   getItemsByCategory: (categoryId) => api.get(`/items/category/${categoryId}`),
-  search: (name) => api.get(`/items/search?name=${name}`),
+  search: (name) => api.get(`/items/search?name=${encodeURIComponent(name)}`, { timeout: 10000 }),
   getAvailable: () => api.get('/items/available'),
   getLowStock: (threshold = 10) => api.get(`/items/low-stock?threshold=${threshold}`),
   create: (item) => api.post('/items', item),

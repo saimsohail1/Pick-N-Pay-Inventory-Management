@@ -22,6 +22,8 @@ import BarcodeScanner from '../components/BarcodeScanner';
 import FullscreenIndicator from '../components/FullscreenIndicator';
 import SimpleBarcodeScanner from '../components/SimpleBarcodeScanner';
 import EditItemDialog from '../components/EditItemDialog';
+import ItemSearchBox from '../components/ItemSearchBox';
+import { exceedsStock, isNotFoundError, normalizeBarcode, quantityInCart } from '../utils/itemSearch';
 import JsBarcode from 'jsbarcode';
 import { directPrint, createReceiptHTML, printReceiptRaw } from '../utils/printUtils';
 
@@ -125,7 +127,11 @@ const SalesPage = () => {
         !splitPaymentDialogOpen && !outOfStockDialogOpen && !editItemDialogOpen && !printLabelDialogOpen) {
       // Small delay to ensure modal is fully closed
       const timer = setTimeout(() => {
-        if (barcodeInputRef.current && document.activeElement !== barcodeInputRef.current) {
+        const active = document.activeElement;
+        const typingElsewhere = active && active !== barcodeInputRef.current &&
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName);
+        // Don't pull focus away from a box the cashier is typing in (such as item search)
+        if (barcodeInputRef.current && active !== barcodeInputRef.current && !typingElsewhere) {
           barcodeInputRef.current.focus();
         }
       }, 100);
@@ -147,7 +153,8 @@ const SalesPage = () => {
               document.activeElement !== barcodeInputRef.current && 
               document.activeElement?.tagName !== 'INPUT' && 
               document.activeElement?.tagName !== 'BUTTON' &&
-              document.activeElement?.tagName !== 'SELECT') {
+              document.activeElement?.tagName !== 'SELECT' &&
+              document.activeElement?.tagName !== 'TEXTAREA') {
             barcodeInputRef.current.focus();
           }
         }, 100);
@@ -166,23 +173,6 @@ const SalesPage = () => {
       registerItemDialogOpen, checkoutDialogOpen, cashConfirmDialogOpen, notesVatDialogOpen,
       splitPaymentDialogOpen, outOfStockDialogOpen, editItemDialogOpen, printLabelDialogOpen]);
 
-  useEffect(() => {
-    // Focus on barcode input when component mounts
-    const handleKeyDown = (event) => {
-      // Only process if a barcode scanner is likely being used (e.g., Enter key)
-      if (event.key === 'Enter' && barcodeInput) {
-        event.preventDefault(); // Prevent form submission
-        processBarcode(barcodeInput);
-        setBarcodeInput(''); // Clear input after processing
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [barcodeInput]);
 
 
 
@@ -341,11 +331,15 @@ const SalesPage = () => {
       );
 
       if (existingItemIndex >= 0) {
-        // Update quantity of existing item
+        // Update quantity of existing item (copy the line rather than changing it in place)
         const updatedCart = [...currentCart];
-        updatedCart[existingItemIndex].quantity += 1;
-        updatedCart[existingItemIndex].totalPrice =
-          updatedCart[existingItemIndex].unitPrice * updatedCart[existingItemIndex].quantity;
+        const existing = updatedCart[existingItemIndex];
+        const newQuantity = existing.quantity + (Number(quantity) || 1);
+        updatedCart[existingItemIndex] = {
+          ...existing,
+          quantity: newQuantity,
+          totalPrice: existing.unitPrice * newQuantity
+        };
         return updatedCart;
       } else {
         // Add new item to cart at the beginning (latest first)
@@ -395,43 +389,76 @@ const SalesPage = () => {
     });
   };
 
-  const processBarcode = async (barcode) => {
+  // Puts one of a looked-up item in the cart, unless that would sell more than is in stock.
+  const addItemToCart = (item) => {
+    if (exceedsStock(item, cart)) {
+      setOutOfStockItem({ ...item, inCart: quantityInCart(cart, item.id) });
+      setOutOfStockDialogOpen(true);
+      return false;
+    }
+    addOrUpdateCartItem({
+      id: Date.now() + Math.random(),
+      itemId: item.id,
+      itemName: item.name,
+      itemBarcode: item.barcode,
+      quantity: 1,
+      unitPrice: item.price,
+      totalPrice: item.price,
+      vatRate: item.vatRate != null ? item.vatRate : 23.00 // 0 is a valid VAT rate
+    });
+    setSuccess(`Item "${item.name}" added to cart.`);
+    addTimeout(() => setSuccess(null), 2000);
+    return true;
+  };
+
+  // Puts the cursor back in the barcode box. Unless forced, it leaves alone a
+  // different box the cashier has moved to (such as item search).
+  const focusBarcodeInput = ({ force = false } = {}) => {
+    setTimeout(() => {
+      const box = barcodeInputRef.current;
+      if (!box) return;
+      const active = document.activeElement;
+      const typingElsewhere = active && active !== box &&
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName);
+      if (force || !typingElsewhere) {
+        box.focus();
+      }
+    }, 100);
+  };
+
+  const processBarcode = async (rawBarcode) => {
+    const barcode = normalizeBarcode(rawBarcode);
+    if (!barcode) return;
+
+    let item = null;
     try {
       const response = await itemsAPI.getByBarcode(barcode);
-      const item = response.data;
-
-      // Check if item is out of stock
-      if (item.stockQuantity <= 0) {
-        setOutOfStockItem(item);
-        setOutOfStockDialogOpen(true);
-        setScannerOpen(false);
-        setSimpleScannerOpen(false);
+      item = response && response.data;
+    } catch (err) {
+      if (!isNotFoundError(err)) {
+        // The backend didn't answer: say so, rather than offering to register an item that may exist.
+        console.error('Barcode lookup failed:', err);
+        setError(`Could not look up barcode ${barcode}. Check the backend is running, then scan again.`);
+        addTimeout(() => setError(null), 5000);
         return;
       }
+    }
 
-        const newCartItem = {
-        id: Date.now() + Math.random(),
-          itemId: item.id,
-          itemName: item.name,
-          itemBarcode: item.barcode,
-          quantity: 1,
-          unitPrice: item.price,
-          totalPrice: item.price,
-          vatRate: item.vatRate != null ? item.vatRate : 23.00 // Add VAT rate from item (0 is valid)
-        };
-
-      addOrUpdateCartItem(newCartItem);
-
-      setScannerOpen(false);
-      setSimpleScannerOpen(false);
-      setSuccess(`Item "${item.name}" added to cart.`);
-      setTimeout(() => setSuccess(null), 2000);
-    } catch (err) {
-      console.error('Error processing barcode:', err);
-      // Show dialog to register new item
+    if (!item) {
+      // Unknown barcode: offer to register it
       setScannedBarcode(barcode);
       setItemNotFoundDialogOpen(true);
+      return;
     }
+
+    setScannerOpen(false);
+    setSimpleScannerOpen(false);
+    addItemToCart(item);
+  };
+
+  const handleSearchSelect = (item) => {
+    addItemToCart(item);
+    focusBarcodeInput({ force: true }); // ready for the next scan
   };
 
   const handleAddItemToCart = (data) => {
@@ -790,6 +817,11 @@ const SalesPage = () => {
   };
 
   const processCardPayment = async () => {
+    // Prevent duplicate payment processing (a double tap must not record two sales)
+    if (paymentInProgressRef.current) {
+      return;
+    }
+    paymentInProgressRef.current = true;
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -861,6 +893,7 @@ const SalesPage = () => {
       }, 200);
     } finally {
       setLoading(false);
+      paymentInProgressRef.current = false;
     }
   };
 
@@ -2472,6 +2505,12 @@ const SalesPage = () => {
               </div>
             )}
 
+            {/* Item Search */}
+            <div style={{ padding: '0.5rem 0.5rem 0' }}>
+              <h5 className="fw-bold mb-2 text-center" style={{ color: '#ffffff' }}>Search Items</h5>
+              <ItemSearchBox onSelect={handleSearchSelect} />
+            </div>
+
             {/* Barcode Input */}
             <div className="mb-2" style={{ padding: '0.5rem' }}>
               <h5 className="fw-bold mb-2 text-center" style={{ color: '#ffffff' }}>Barcode Read</h5>
@@ -2485,18 +2524,18 @@ const SalesPage = () => {
                   placeholder="Scan or enter barcode"
                   value={barcodeInput}
                   onChange={(e) => setBarcodeInput(e.target.value)}
-                  onKeyPress={(e) => {
+                  onKeyDown={(e) => {
                     if (e.key === 'Enter') {
-                      processBarcode(barcodeInput);
+                      e.preventDefault();
+                      // Read what is in the box now: a fast scanner can beat the last state update
+                      const scanned = e.target.value;
                       setBarcodeInput('');
-                      // Refocus after processing
-                      setTimeout(() => {
-                        if (barcodeInputRef.current) {
-                          barcodeInputRef.current.focus();
-                        }
-                      }, 100);
+                      processBarcode(scanned);
+                      focusBarcodeInput();
                     }
                   }}
+                  aria-label="Barcode"
+                  autoComplete="off"
                   autoFocus
                   style={{ fontSize: '1rem', borderColor: '#333333', backgroundColor: '#2a2a2a', color: '#ffffff' }}
                 />
@@ -3640,7 +3679,17 @@ const SalesPage = () => {
           </div>
           <h5 className="mb-3" style={{ color: '#ffffff' }}>Item Not Available</h5>
           <p className="mb-4" style={{ color: '#aaaaaa' }}>
-            <strong style={{ color: '#ffffff' }}>{outOfStockItem?.name}</strong> is currently out of stock.
+            {outOfStockItem?.inCart > 0 ? (
+              <>
+                Only <strong style={{ color: '#ffffff' }}>{outOfStockItem?.stockQuantity}</strong> of{' '}
+                <strong style={{ color: '#ffffff' }}>{outOfStockItem?.name}</strong> in stock, and{' '}
+                {outOfStockItem?.inCart} already in the cart.
+              </>
+            ) : (
+              <>
+                <strong style={{ color: '#ffffff' }}>{outOfStockItem?.name}</strong> is currently out of stock.
+              </>
+            )}
             <br />
             Please select a different item or contact the manager to restock.
           </p>

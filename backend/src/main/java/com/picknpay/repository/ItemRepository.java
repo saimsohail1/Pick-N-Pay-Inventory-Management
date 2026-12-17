@@ -19,7 +19,23 @@ public interface ItemRepository extends JpaRepository<Item, Long>, PagingAndSort
     Optional<Item> findByBarcode(String barcode);
     
     List<Item> findByNameContainingIgnoreCase(String name);
-    
+
+    /**
+     * Till search: items whose name or barcode contains the text (case-insensitive).
+     * Best matches first: exact barcode, then names starting with the text, then the rest by name.
+     * {@code pattern} is the lower-cased text with LIKE wildcards escaped by {@code \}.
+     */
+    @Query("SELECT i FROM Item i " +
+           "WHERE LOWER(i.name) LIKE CONCAT('%', :pattern, '%') ESCAPE '\\' " +
+           "OR (i.barcode IS NOT NULL AND LOWER(i.barcode) LIKE CONCAT('%', :pattern, '%') ESCAPE '\\') " +
+           "ORDER BY CASE " +
+           "  WHEN i.barcode = :exact THEN 0 " +
+           "  WHEN LOWER(i.name) LIKE CONCAT(:pattern, '%') ESCAPE '\\' THEN 1 " +
+           "  ELSE 2 END, LOWER(i.name), i.id")
+    List<Item> searchByNameOrBarcode(@Param("pattern") String pattern,
+                                     @Param("exact") String exact,
+                                     Pageable pageable);
+
     List<Item> findByCategoryId(Long categoryId);
     
     @Query("SELECT i FROM Item i WHERE i.stockQuantity > 0")
